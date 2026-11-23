@@ -1,4 +1,4 @@
-import { Notice, Plugin, TFile, moment, normalizePath } from "obsidian";
+import { Notice, Plugin, TFile, TFolder, moment, normalizePath } from "obsidian";
 import { AIProvidersModelAdapter } from "./adapters/Model";
 import { ObsidianVaultStore } from "./adapters/VaultStore";
 import { Level } from "./core/calendar";
@@ -19,6 +19,7 @@ import { AwwChatView, CHAT_VIEW_TYPE } from "./ui/ChatView";
 import { AwwBusyView, BUSY_VIEW_TYPE } from "./ui/BusyView";
 import type { ChatSession } from "./core/chat/session";
 import { recordEvent, stopEvent } from "./ui/timeEvents";
+import { FolderSuggestModal, cancelTasksIn } from "./ui/CancelTasks";
 
 
 export default class AwwRetroPlugin extends Plugin {
@@ -141,6 +142,41 @@ export default class AwwRetroPlugin extends Plugin {
 				void stopEvent(this.app, this.settings);
 			},
 		});
+
+		this.addCommand({
+			id: "cancel-open-tasks-in-note",
+			name: "Cancel open tasks in current note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (!checking) void cancelTasksIn(this.app, file);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "cancel-open-tasks-in-folder",
+			name: "Cancel open tasks in folder...",
+			callback: () => {
+				new FolderSuggestModal(this.app, (folder) => {
+					void cancelTasksIn(this.app, folder);
+				}).open();
+			},
+		});
+
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu, file) => {
+				if (!(file instanceof TFolder) && !(file instanceof TFile && file.extension === "md")) {
+					return;
+				}
+				menu.addItem((item) =>
+					item
+						.setTitle("Cancel open tasks")
+						.setIcon("list-x")
+						.onClick(() => void cancelTasksIn(this.app, file))
+				);
+			})
+		);
 
 		this.addSettingTab(new AwwRetroSettingTab(this.app, this));
 	}
