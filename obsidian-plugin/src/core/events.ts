@@ -89,9 +89,42 @@ export function findSectionEvents(
 	content: string,
 	sectionName: string
 ): JournalEvent[] {
+	const bounds = findSection(content, sectionName);
+	if (!bounds) {
+		return [];
+	}
+
+	const lines = content.split("\n");
+	const events: JournalEvent[] = [];
+	for (let i = bounds.headingLine + 1; i < bounds.endLine; i++) {
+		const parsed = parseEventLine(lines[i]);
+		if (parsed) {
+			events.push({ line: i, ...parsed });
+		}
+	}
+	return events;
+}
+
+export interface SectionBounds {
+	/** Zero-based line index of the section heading. */
+	headingLine: number;
+	/** Exclusive end: the next heading's line index, or the line count. */
+	endLine: number;
+}
+
+/**
+ * Locate the named heading section of a markdown page (first match, any
+ * heading level), skipping a leading frontmatter block. Line indices refer
+ * to the full content, including frontmatter. Returns null when the section
+ * is missing or the name is empty.
+ */
+export function findSection(
+	content: string,
+	sectionName: string
+): SectionBounds | null {
 	const section = sectionName.trim();
 	if (!section) {
-		return [];
+		return null;
 	}
 
 	const lines = content.split("\n");
@@ -107,27 +140,18 @@ export function findSectionEvents(
 		}
 	}
 
-	const events: JournalEvent[] = [];
-	let inSection = false;
+	let headingLine = -1;
 	for (let i = firstLine; i < lines.length; i++) {
-		const line = lines[i];
-		const heading = HEADING_RE.exec(line);
-		if (heading) {
-			if (inSection) {
-				break;
-			}
-			if (heading[2].trim() === section) {
-				inSection = true;
-			}
+		const heading = HEADING_RE.exec(lines[i]);
+		if (!heading) {
 			continue;
 		}
-		if (!inSection) {
-			continue;
+		if (headingLine >= 0) {
+			return { headingLine, endLine: i };
 		}
-		const parsed = parseEventLine(line);
-		if (parsed) {
-			events.push({ line: i, ...parsed });
+		if (heading[2].trim() === section) {
+			headingLine = i;
 		}
 	}
-	return events;
+	return headingLine >= 0 ? { headingLine, endLine: lines.length } : null;
 }

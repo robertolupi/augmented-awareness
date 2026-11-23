@@ -18,6 +18,7 @@ import { GenerateModal } from "./ui/GenerateModal";
 import { AwwChatView, CHAT_VIEW_TYPE } from "./ui/ChatView";
 import { AwwBusyView, BUSY_VIEW_TYPE } from "./ui/BusyView";
 import type { ChatSession } from "./core/chat/session";
+import { recordEvent, stopEvent } from "./ui/timeEvents";
 
 
 export default class AwwRetroPlugin extends Plugin {
@@ -122,6 +123,22 @@ export default class AwwRetroPlugin extends Plugin {
 			name: "Generate retrospective with options...",
 			callback: () => {
 				this.openGenerateModal();
+			},
+		});
+
+		this.addCommand({
+			id: "record-time-event",
+			name: "Record time event",
+			callback: () => {
+				void recordEvent(this.app, this.settings);
+			},
+		});
+
+		this.addCommand({
+			id: "stop-time-event",
+			name: "Stop time event",
+			callback: () => {
+				void stopEvent(this.app, this.settings);
 			},
 		});
 
