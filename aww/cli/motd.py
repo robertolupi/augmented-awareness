@@ -11,6 +11,15 @@ from rich.markdown import Markdown
 from aww.cli import main
 from aww.config import Settings
 from aww.deps import ChatDeps
+from aww.integrations import (
+    CalendarProvider,
+    IntegrationError,
+    RemindersProvider,
+    create_calendar_provider,
+    create_reminders_provider,
+    format_calendar_events,
+    format_reminders,
+)
 from aww.obsidian import Level, extract_wiki_links
 from aww.prompts import select_prompt_template
 from aww.retro_gen import METRIC_FORMATTERS
@@ -51,13 +60,17 @@ def get_motd_context(
     weekly: bool = True,
     memory: bool = True,
     ignored_headers: list[str] | None = None,
+    calendar_provider: CalendarProvider | None = None,
+    reminders_provider: RemindersProvider | None = None,
+    target_date: datetime.date | None = None,
 ) -> list[str]:
     """
     Gather context for the MOTD prompt.
     """
+    today = target_date or datetime.date.today()
     context = []
     if daily:
-        daily_notes = vault.page(datetime.date.today(), Level.daily)
+        daily_notes = vault.page(today, Level.daily)
         if daily_notes:
             context.append(
                 "=== DAILY NOTES ===\n" + daily_notes.content(ignored_headers=ignored_headers)
@@ -71,7 +84,7 @@ def get_motd_context(
                     context.append("=== TODAY'S METRICS ===\n" + "\n".join(metrics))
     if yesterday:
         yesterday_retro = vault.retrospective_page(
-            datetime.date.today() - datetime.timedelta(days=1), Level.daily
+            today - datetime.timedelta(days=1), Level.daily
         )
         if yesterday_retro:
             yesterday_content = yesterday_retro.content()
@@ -81,11 +94,11 @@ def get_motd_context(
                 )
             context.append("=== YESTERDAY RETROSPECTIVE ===\n" + yesterday_content)
     if weekly:
-        weekly_retro = vault.retrospective_page(datetime.date.today(), Level.weekly)
+        weekly_retro = vault.retrospective_page(today, Level.weekly)
         if weekly_retro:
             context.append("=== WEEKLY RETROSPECTIVE ===\n" + weekly_retro.content())
 
-        weekly_note = vault.page(datetime.date.today(), Level.weekly)
+        weekly_note = vault.page(today, Level.weekly)
         if weekly_note:
             if goals := weekly_note.section("Weekly Goals"):
                 context.append("=== WEEKLY GOALS ===\n" + goals)
@@ -93,6 +106,22 @@ def get_motd_context(
         scratchpad = vault.page_by_name("aww-scratchpad")
         if scratchpad:
             context.append("=== AGENT MEMORIES ===\n" + scratchpad.content())
+    if calendar_provider is not None:
+        try:
+            events = calendar_provider.get_events(today)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not fetch calendar events: {exc}", err=True)
+        else:
+            if formatted := format_calendar_events(events):
+                context.append("=== TODAY'S CALENDAR ===\n" + formatted)
+    if reminders_provider is not None:
+        try:
+            reminders = reminders_provider.get_reminders(today)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not fetch reminders: {exc}", err=True)
+        else:
+            if formatted := format_reminders(reminders):
+                context.append("=== TODAY'S REMINDERS ===\n" + formatted)
     return context
 
 
@@ -104,6 +133,8 @@ def get_motd_context(
 )
 @click.option("-w", "--weekly", is_flag=True, help="Include weekly retrospective.")
 @click.option("-m", "--memory", is_flag=True, help="Use memory (aww-scratchpad) to generate prompt.")
+@click.option("-c", "--calendar", is_flag=True, help="Include today's calendar events.")
+@click.option("-r", "--reminders", is_flag=True, help="Include today's reminders.")
 @click.option(
     "--plain-text",
     is_flag=True,
@@ -121,7 +152,17 @@ def get_motd_context(
 )
 @click.pass_context
 def motd(
-    ctx, output_file, plain_text, daily, yesterday, weekly, memory, verbose, debug
+    ctx,
+    output_file,
+    plain_text,
+    daily,
+    yesterday,
+    weekly,
+    memory,
+    calendar,
+    reminders,
+    verbose,
+    debug,
 ):
     """Show a motivational message of the day."""
     vault = ctx.obj["vault"]
@@ -147,6 +188,32 @@ def motd(
 
     agent = get_motd_agent(llm_model, prompt, follow_links=settings.follow_links)
 
+    calendar_provider = None
+    if calendar:
+        try:
+            calendar_provider = create_calendar_provider(settings.calendar)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not initialize calendar provider: {exc}", err=True)
+        else:
+            if calendar_provider is None:
+                click.echo(
+                    "Warning: --calendar requested, but no calendar provider is configured in aww.toml.",
+                    err=True,
+                )
+
+    reminders_provider = None
+    if reminders:
+        try:
+            reminders_provider = create_reminders_provider(settings.reminders)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not initialize reminders provider: {exc}", err=True)
+        else:
+            if reminders_provider is None:
+                click.echo(
+                    "Warning: --reminders requested, but no reminders provider is configured in aww.toml.",
+                    err=True,
+                )
+
     user_prompt = get_motd_context(
         vault,
         llm_model=llm_model,
@@ -155,6 +222,8 @@ def motd(
         weekly=weekly,
         memory=memory,
         ignored_headers=settings.ignored_journal_headers,
+        calendar_provider=calendar_provider,
+        reminders_provider=reminders_provider,
     )
 
     user_prompt.append(

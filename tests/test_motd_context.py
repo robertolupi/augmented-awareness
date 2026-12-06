@@ -7,6 +7,7 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from aww.cli import main
 from aww.cli.motd import get_motd_agent, get_motd_context, rewrite_yesterday_retrospective
+from aww.integrations import CalendarEvent, IntegrationError, ReminderItem
 from aww.obsidian import Level, Page, Vault
 from pydantic_ai.models.test import TestModel
 
@@ -217,3 +218,127 @@ def test_get_motd_agent_with_follow_links():
     assert "read_pages_tool" in agent._function_toolset.tools
     system_prompts = agent._system_prompts
     assert any("wiki links" in p for p in system_prompts)
+
+
+def test_get_motd_context_with_calendar_and_reminders(mock_vault):
+    tz = datetime.timezone.utc
+    cal_provider = MagicMock()
+    cal_provider.get_events.return_value = [
+        CalendarEvent(
+            title="Dentist",
+            start=datetime.datetime(2026, 12, 6, 10, 0, tzinfo=tz),
+            end=datetime.datetime(2026, 12, 6, 11, 0, tzinfo=tz),
+            calendar_name="Personal",
+            notes="Bring insurance card",
+        )
+    ]
+    rem_provider = MagicMock()
+    rem_provider.get_reminders.return_value = [
+        ReminderItem(
+            title="Buy milk",
+            due_date=None,
+            list_name="Shopping",
+        )
+    ]
+
+    context = get_motd_context(
+        mock_vault,
+        daily=False,
+        yesterday=False,
+        weekly=False,
+        memory=False,
+        calendar_provider=cal_provider,
+        reminders_provider=rem_provider,
+        target_date=datetime.date(2026, 12, 6),
+    )
+
+    full_context = "\n".join(context)
+    assert "=== TODAY'S CALENDAR ===" in full_context
+    assert "10:00–11:00: Dentist [Personal]" in full_context
+    assert "Bring insurance card" in full_context
+    assert "=== TODAY'S REMINDERS ===" in full_context
+    assert "- Buy milk [Shopping]" in full_context
+
+
+def test_get_motd_context_degrades_gracefully_on_integration_error(mock_vault, capsys):
+    cal_provider = MagicMock()
+    cal_provider.get_events.side_effect = IntegrationError("Calendar denied")
+    rem_provider = MagicMock()
+    rem_provider.get_reminders.side_effect = IntegrationError("Reminders denied")
+
+    context = get_motd_context(
+        mock_vault,
+        daily=False,
+        yesterday=False,
+        weekly=False,
+        memory=False,
+        calendar_provider=cal_provider,
+        reminders_provider=rem_provider,
+    )
+
+    assert context == []
+    captured = capsys.readouterr()
+    assert "Calendar denied" in captured.err
+    assert "Reminders denied" in captured.err
+
+
+def test_motd_cli_calendar_and_reminders_flags_pass_providers(
+    mock_vault, tmp_path, monkeypatch
+):
+    cfg = tmp_path / "aww.toml"
+    cfg.write_text(
+        """
+model = "local"
+
+[calendar]
+provider = "macos"
+
+[reminders]
+provider = "macos"
+"""
+    )
+    monkeypatch.setenv("AWW_CONFIG_FILE", str(cfg))
+
+    runner = CliRunner()
+    mock_model = MagicMock()
+
+    with patch("aww.cli.motd.get_motd_context", return_value=["Context"]) as mock_ctx:
+        with patch("aww.cli.motd.Agent") as mock_agent_cls:
+            mock_response = MagicMock()
+            mock_response.output = "MOTD output"
+            mock_agent_cls.return_value.run_sync.return_value = mock_response
+
+            result = runner.invoke(
+                main,
+                ["motd", "-c", "-r", "--plain-text"],
+                obj={"vault": mock_vault, "llm_model": mock_model},
+            )
+
+    assert result.exit_code == 0
+    kwargs = mock_ctx.call_args.kwargs
+    assert kwargs["calendar_provider"] is not None
+    assert kwargs["reminders_provider"] is not None
+
+
+def test_motd_cli_warns_when_calendar_flag_passed_without_provider(mock_vault):
+    runner = CliRunner()
+    mock_model = MagicMock()
+
+    with patch("aww.cli.motd.get_motd_context", return_value=["Context"]) as mock_ctx:
+        with patch("aww.cli.motd.Agent") as mock_agent_cls:
+            mock_response = MagicMock()
+            mock_response.output = "MOTD output"
+            mock_agent_cls.return_value.run_sync.return_value = mock_response
+
+            result = runner.invoke(
+                main,
+                ["motd", "-c", "-r", "--plain-text"],
+                obj={"vault": mock_vault, "llm_model": mock_model},
+            )
+
+    assert result.exit_code == 0
+    assert "no calendar provider is configured" in result.output
+    assert "no reminders provider is configured" in result.output
+    kwargs = mock_ctx.call_args.kwargs
+    assert kwargs["calendar_provider"] is None
+    assert kwargs["reminders_provider"] is None

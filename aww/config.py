@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, Literal, Union
+from typing import Annotated, Any, Dict, Literal, Union
 
 import click
 from pydantic import BaseModel, Field
@@ -54,6 +54,49 @@ class RagConfig(BaseModel):
     cache_dir: str | None = None
 
 
+class NoCalendarConfig(BaseModel):
+    provider: Literal["none"] = "none"
+
+
+class MacOSCalendarConfig(BaseModel):
+    provider: Literal["macos"] = "macos"
+    calendars: list[str] = Field(default_factory=list)
+    exclude_calendars: list[str] = Field(default_factory=list)
+    include_all_day: bool = True
+    exclude_declined: bool = True
+    include_location: bool = True
+    include_notes: bool = True
+    max_notes_length: int = 500
+    timeout_seconds: float = 15.0
+
+
+CalendarConfig = Annotated[
+    Union[NoCalendarConfig, MacOSCalendarConfig],
+    Field(discriminator="provider"),
+]
+
+
+class NoRemindersConfig(BaseModel):
+    provider: Literal["none"] = "none"
+
+
+class MacOSRemindersConfig(BaseModel):
+    provider: Literal["macos"] = "macos"
+    lists: list[str] = Field(default_factory=list)
+    exclude_lists: list[str] = Field(default_factory=list)
+    include_overdue: bool = True
+    include_undated: bool = True
+    include_notes: bool = True
+    max_notes_length: int = 500
+    timeout_seconds: float = 15.0
+
+
+RemindersConfig = Annotated[
+    Union[NoRemindersConfig, MacOSRemindersConfig],
+    Field(discriminator="provider"),
+]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AWW_", case_sensitive=False, env_nested_delimiter="__"
@@ -68,6 +111,8 @@ class Settings(BaseSettings):
         }
     )
     rag: RagConfig = Field(default_factory=RagConfig)
+    calendar: CalendarConfig = Field(default_factory=NoCalendarConfig)
+    reminders: RemindersConfig = Field(default_factory=NoRemindersConfig)
     model: str = "local"
 
     vault_path: str = "~/data/notes"

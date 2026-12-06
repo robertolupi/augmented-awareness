@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2.11.7",
     "pydantic-ai>=0.4.6",
     "pydantic-settings>=2.10.1",
+    "pyobjc-framework-eventkit>=10.0 ; sys_platform == 'darwin'",
     "pytest>=8.4.1",
     "pyyaml>=6.0.2",
     "rich>=14.0.0",

@@ -8,6 +8,27 @@ model = "local"
 # (requires a model with good tool-use support).
 # follow_links = true
 
+# Optional Calendar context provider for `aww motd -c`
+# [calendar]
+# provider = "macos"            # "none" | "macos"
+# calendars = []                # allowlist of calendar names; empty = all
+# exclude_calendars = []        # denylist of calendar names
+# include_all_day = true
+# exclude_declined = true
+# include_location = true
+# include_notes = true
+# max_notes_length = 500
+
+# Optional Reminders context provider for `aww motd -r`
+# [reminders]
+# provider = "macos"            # "none" | "macos"
+# lists = []                    # allowlist of reminder list names; empty = all
+# exclude_lists = []            # denylist of reminder list names
+# include_overdue = true
+# include_undated = true
+# include_notes = true
+# max_notes_length = 500
+
 [tags]
 # Example canonical tags (edit to your needs):
 work = "Work tasks, projects, and outcomes."
