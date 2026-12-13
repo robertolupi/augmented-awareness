@@ -1,17 +1,20 @@
 import {
+	App,
 	ItemView,
 	WorkspaceLeaf,
 	TFile,
+	Modal,
 	Notice,
+	Setting,
 	MarkdownRenderer,
 	setIcon,
-	normalizePath,
 } from "obsidian";
 import type AwwRetroPlugin from "../main";
 import type { AIProviderEntry, AIProvidersService } from "../adapters/Model";
 import {
 	ChatSession,
 	createNewSession,
+	renameSession,
 	saveChatToVault,
 } from "../core/chat/session";
 import { buildChatSystemPrompt } from "../core/chat/systemPrompt";
@@ -165,14 +168,14 @@ export class AwwChatView extends ItemView {
 			attr: { "aria-label": "Rename chat session" },
 		});
 		setIcon(renameBtn, "pencil");
-		renameBtn.addEventListener("click", async () => {
+		renameBtn.addEventListener("click", () => {
 			const current = this.activeSession.title || "Chat";
-			const newTitle = prompt("Enter new title for this chat:", current);
-			if (newTitle && newTitle.trim()) {
-				this.activeSession.title = newTitle.trim();
-				this.plugin.saveChatSession(this.activeSession);
-				this.refreshSessionDropdown();
-			}
+			new RenameSessionModal(this.app, current, (newTitle) => {
+				if (renameSession(this.activeSession, newTitle)) {
+					this.plugin.saveChatSession(this.activeSession);
+					this.refreshSessionDropdown();
+				}
+			}).open();
 		});
 
 		// Delete Session Button
@@ -181,13 +184,17 @@ export class AwwChatView extends ItemView {
 			attr: { "aria-label": "Delete chat session" },
 		});
 		setIcon(delBtn, "trash-2");
-		delBtn.addEventListener("click", async () => {
-			if (confirm(`Delete chat session "${this.activeSession.title}"?`)) {
-				this.plugin.deleteChatSession(this.activeSession.id);
-				this.activeSession = this.getOrCreateActiveSession();
-				this.refreshSessionDropdown();
-				await this.renderMessages();
-			}
+		delBtn.addEventListener("click", () => {
+			new ConfirmDeleteSessionModal(
+				this.app,
+				this.activeSession.title || "Untitled Chat",
+				async () => {
+					this.plugin.deleteChatSession(this.activeSession.id);
+					this.activeSession = this.getOrCreateActiveSession();
+					this.refreshSessionDropdown();
+					await this.renderMessages();
+				}
+			).open();
 		});
 
 		// Row 2: Provider & Model Selector + Tools toggle
@@ -760,5 +767,99 @@ export class AwwChatView extends ItemView {
 
 	private scrollToBottom(): void {
 		this.messagesContainerEl.scrollTop = this.messagesContainerEl.scrollHeight;
+	}
+}
+
+class RenameSessionModal extends Modal {
+	private value: string;
+
+	constructor(
+		app: App,
+		currentTitle: string,
+		private readonly onSubmit: (newTitle: string) => void
+	) {
+		super(app);
+		this.value = currentTitle;
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		this.titleEl.setText("Rename chat session");
+
+		let submitBtnEl: HTMLButtonElement | null = null;
+		const submit = () => {
+			const trimmed = this.value.trim();
+			if (!trimmed) return;
+			this.close();
+			this.onSubmit(trimmed);
+		};
+
+		new Setting(contentEl).setName("Title").addText((text) => {
+			text.setValue(this.value).onChange((val) => {
+				this.value = val;
+				if (submitBtnEl) {
+					submitBtnEl.disabled = !val.trim();
+				}
+			});
+			text.inputEl.style.width = "100%";
+			text.inputEl.addEventListener("keydown", (e) => {
+				if (e.key === "Enter") {
+					e.preventDefault();
+					submit();
+				}
+			});
+			setTimeout(() => {
+				text.inputEl.focus();
+				text.inputEl.select();
+			}, 0);
+		});
+
+		new Setting(contentEl)
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) => {
+				b.setButtonText("Rename").setCta().onClick(submit);
+				submitBtnEl = b.buttonEl;
+				submitBtnEl.disabled = !this.value.trim();
+			});
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+class ConfirmDeleteSessionModal extends Modal {
+	constructor(
+		app: App,
+		private readonly sessionTitle: string,
+		private readonly onConfirm: () => Promise<void> | void
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		this.titleEl.setText("Delete chat session");
+		contentEl.createEl("p", {
+			text: `Delete chat session "${this.sessionTitle}"?`,
+		});
+
+		new Setting(contentEl)
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) =>
+				b
+					.setButtonText("Delete")
+					.setWarning()
+					.onClick(() => {
+						this.close();
+						void this.onConfirm();
+					})
+			);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
 	}
 }

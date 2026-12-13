@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
 	createNewSession,
+	renameSession,
 	formatChatMarkdown,
 	saveChatToVault,
 } from "../src/core/chat/session";
@@ -15,6 +16,19 @@ describe("Chat Session Management", () => {
 		expect(session.providerId).toBe("lmstudio");
 		expect(session.model).toBe("model-1");
 		expect(session.messages).toEqual([]);
+	});
+
+	it("renames a session with a trimmed title and rejects blank titles", () => {
+		const session = createNewSession("New Chat");
+		session.updatedAt = 1000;
+
+		expect(renameSession(session, "   ")).toBe(false);
+		expect(session.title).toBe("New Chat");
+		expect(session.updatedAt).toBe(1000);
+
+		expect(renameSession(session, "  Sprint Review  ")).toBe(true);
+		expect(session.title).toBe("Sprint Review");
+		expect(session.updatedAt).toBeGreaterThan(1000);
 	});
 
 	it("formats chat history as Markdown matching Streamlit export", () => {

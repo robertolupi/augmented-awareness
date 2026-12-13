@@ -32,6 +32,16 @@ export function createNewSession(
 	};
 }
 
+export function renameSession(session: ChatSession, newTitle: string): boolean {
+	const trimmed = newTitle.trim();
+	if (!trimmed) {
+		return false;
+	}
+	session.title = trimmed;
+	session.updatedAt = Date.now();
+	return true;
+}
+
 const THINK_RE = /<(?:think|thought)\b[^>]*>[\s\S]*?<\/(?:think|thought)>/gi;
 
 /**
