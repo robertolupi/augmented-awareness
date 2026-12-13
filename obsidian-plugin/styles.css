@@ -523,3 +523,184 @@
 	fill: var(--text-faint);
 	font-size: 8px;
 }
+
+.aww-busy-section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+/* Journal tracking summary pane inside BusyView */
+
+.aww-tracking-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 6px;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.aww-tracking-heading {
+	font-size: var(--font-ui-smaller);
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+}
+
+.aww-tracking-stress-row,
+.aww-tracking-chips-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.aww-tracking-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-weight: 500;
+}
+
+.aww-tracking-stress-strip {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.aww-tracking-stress-eq,
+.aww-tracking-stress-avg-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.aww-tracking-clickable {
+	cursor: pointer;
+}
+
+.aww-stress-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 20px;
+	padding: 1px 5px;
+	border-radius: 4px;
+	font-size: var(--font-ui-smaller);
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.aww-stress-empty {
+	color: var(--text-faint);
+	background-color: var(--background-secondary);
+}
+
+.aww-stress-10 { color: #ffffff; background-color: #d92626; }
+.aww-stress-9  { color: #ffffff; background-color: #cc3319; }
+.aww-stress-8  { color: #ffffff; background-color: #bf4019; }
+.aww-stress-7  { color: #ffffff; background-color: #b35919; }
+.aww-stress-6  { color: #ffffff; background-color: #996600; }
+.aww-stress-5  { color: #ffffff; background-color: #808000; }
+.aww-stress-4  { color: #ffffff; background-color: #669900; }
+.aww-stress-3  { color: #ffffff; background-color: #4d9900; }
+.aww-stress-2  { color: #ffffff; background-color: #33a61a; }
+.aww-stress-1  { color: #ffffff; background-color: #1fa633; }
+
+.aww-tracking-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.aww-tracking-chip {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: var(--radius-s);
+	font-size: 11px;
+	line-height: 1.4;
+	background-color: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.aww-tracking-chip-tag {
+	color: var(--tag-color, var(--text-accent));
+	background-color: var(--tag-background, var(--background-secondary));
+}
+
+.aww-tracking-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-ui-smaller);
+	margin-top: 2px;
+}
+
+.aww-tracking-table th {
+	text-align: left;
+	font-weight: 600;
+	color: var(--text-muted);
+	padding: 4px 4px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.aww-tracking-table td {
+	padding: 5px 4px;
+	vertical-align: top;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.aww-tracking-table tr:last-child td {
+	border-bottom: none;
+}
+
+.aww-tracking-day-cell {
+	white-space: nowrap;
+}
+
+.aww-tracking-day-link {
+	color: var(--text-accent);
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.aww-tracking-day-link:hover {
+	text-decoration: underline;
+}
+
+.aww-tracking-stress-cell,
+.aww-tracking-table th.aww-tracking-stress-cell {
+	white-space: nowrap;
+	text-align: center;
+}
+
+.aww-tracking-details-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	word-break: break-word;
+}
+
+.aww-tracking-detail-activities {
+	color: var(--text-normal);
+}
+
+.aww-tracking-detail-moods {
+	color: var(--text-muted);
+	font-style: italic;
+}
+
+.aww-tracking-detail-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px;
+}
+
+.aww-tracking-inline-tag {
+	color: var(--tag-color, var(--text-accent));
+	font-size: 11px;
+}
+
+.aww-tracking-empty-cell {
+	color: var(--text-faint);
+}

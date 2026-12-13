@@ -7,6 +7,12 @@ import {
 	formatDurationMin,
 } from "../core/busy";
 import { parseJournalOrRetroPath } from "../core/paths";
+import {
+	DayTracking,
+	TrackingSummary,
+	buildTrackingSummary,
+} from "../core/tracking";
+import { parseCanonicalTags } from "../settings";
 
 export const BUSY_VIEW_TYPE = "aww-busy-view";
 
@@ -68,6 +74,18 @@ export class AwwBusyView extends ItemView {
 					file.path.startsWith(
 						this.plugin.settings.journalDir + "/"
 					)
+				) {
+					this.scheduleRender();
+				}
+			})
+		);
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file) => {
+				if (
+					file.path.startsWith(
+						this.plugin.settings.journalDir + "/"
+					) ||
+					file.path.startsWith("2-areas/")
 				) {
 					this.scheduleRender();
 				}
@@ -160,38 +178,63 @@ export class AwwBusyView extends ItemView {
 		}
 
 		this.bodyEl.empty();
+		const busySection = this.bodyEl.createDiv({ cls: "aww-busy-section" });
 		if (
 			report.total.durationMin === 0 &&
 			report.noTags.durationMin === 0
 		) {
-			this.bodyEl.createDiv({
+			busySection.createDiv({
 				cls: "aww-busy-empty",
 				text: "No time-tracked events in this range.",
 			});
-			return;
+		} else {
+			this.renderRow(
+				busySection,
+				"Total",
+				report.total,
+				100,
+				"aww-busy-row-total"
+			);
+			this.renderRow(
+				busySection,
+				"No tags",
+				report.noTags,
+				report.total.durationMin === 0
+					? 0
+					: (report.noTags.durationMin / report.total.durationMin) *
+							100,
+				"aww-busy-row-notags"
+			);
+			for (const entry of report.sortedTags()) {
+				this.renderRow(
+					busySection,
+					`#${entry.tag}`,
+					entry.histogram,
+					entry.percent
+				);
+			}
 		}
 
-		this.renderRow("Total", report.total, 100, "aww-busy-row-total");
-		this.renderRow(
-			"No tags",
-			report.noTags,
-			report.total.durationMin === 0
-				? 0
-				: (report.noTags.durationMin / report.total.durationMin) * 100,
-			"aww-busy-row-notags"
+		const canonicalTags = Object.keys(
+			parseCanonicalTags(this.plugin.settings.canonicalTags)
 		);
-		for (const entry of report.sortedTags()) {
-			this.renderRow(`#${entry.tag}`, entry.histogram, entry.percent);
-		}
+		const summary = buildTrackingSummary(this.app, {
+			endDate,
+			days: this.days,
+			journalDir: this.plugin.settings.journalDir,
+			canonicalTags,
+		});
+		this.renderTrackingSection(summary);
 	}
 
 	private renderRow(
+		parent: HTMLElement,
 		label: string,
 		histogram: TimeHistogram,
 		percent: number,
 		extraCls?: string
 	): void {
-		const row = this.bodyEl.createDiv({
+		const row = parent.createDiv({
 			cls: extraCls ? `aww-busy-row ${extraCls}` : "aww-busy-row",
 		});
 		const rowHeader = row.createDiv({ cls: "aww-busy-row-header" });
@@ -248,5 +291,186 @@ export class AwwBusyView extends ItemView {
 		}
 
 		return svg;
+	}
+
+	private renderTrackingSection(summary: TrackingSummary): void {
+		const section = this.bodyEl.createDiv({ cls: "aww-tracking-section" });
+		section.createDiv({
+			cls: "aww-tracking-heading",
+			text: "Journal summary",
+		});
+
+		if (summary.days.length === 0) {
+			section.createDiv({
+				cls: "aww-busy-empty",
+				text: "No journal entries in this range.",
+			});
+			return;
+		}
+
+		// Stress strip + average
+		const stressRow = section.createDiv({ cls: "aww-tracking-stress-row" });
+		stressRow.createSpan({
+			cls: "aww-tracking-label",
+			text: "Stress",
+		});
+		const stressStrip = stressRow.createDiv({
+			cls: "aww-tracking-stress-strip",
+		});
+		for (const day of summary.days) {
+			const badge = this.createStressBadge(day.stress);
+			badge.setAttribute("title", `${day.dateISO}: ${day.stress ?? "∅"}`);
+			badge.addClass("aww-tracking-clickable");
+			badge.addEventListener("click", () => {
+				void this.app.workspace.openLinkText(day.path, "", false);
+			});
+			stressStrip.appendChild(badge);
+		}
+		if (summary.avgStress !== null) {
+			stressStrip.createSpan({
+				cls: "aww-tracking-stress-eq",
+				text: "=",
+			});
+			const rounded = Math.round(summary.avgStress);
+			const avgBadge = this.createStressBadge(
+				rounded,
+				Number.isInteger(summary.avgStress)
+					? String(summary.avgStress)
+					: summary.avgStress.toFixed(1)
+			);
+			avgBadge.setAttribute("title", "Average stress");
+			stressStrip.appendChild(avgBadge);
+			stressStrip.createSpan({
+				cls: "aww-tracking-stress-avg-label",
+				text: "avg",
+			});
+		}
+
+		// Aggregated activities
+		if (summary.activities.length > 0) {
+			const actRow = section.createDiv({ cls: "aww-tracking-chips-row" });
+			actRow.createSpan({
+				cls: "aww-tracking-label",
+				text: "Activities",
+			});
+			const chips = actRow.createDiv({ cls: "aww-tracking-chips" });
+			for (const entry of summary.activities) {
+				chips.createSpan({
+					cls: "aww-tracking-chip aww-tracking-chip-activity",
+					text:
+						summary.days.length > 1
+							? `${entry.activity} (${entry.days}d)`
+							: entry.activity,
+				});
+			}
+		}
+
+		// Aggregated tags
+		if (summary.tags.length > 0) {
+			const tagRow = section.createDiv({ cls: "aww-tracking-chips-row" });
+			tagRow.createSpan({
+				cls: "aww-tracking-label",
+				text: "Tags",
+			});
+			const chips = tagRow.createDiv({ cls: "aww-tracking-chips" });
+			for (const entry of summary.tags) {
+				chips.createSpan({
+					cls: "aww-tracking-chip aww-tracking-chip-tag",
+					text:
+						summary.days.length > 1 && entry.count > 1
+							? `${entry.tag} ×${entry.count}`
+							: entry.tag,
+				});
+			}
+		}
+
+		// Daily breakdown table
+		const table = section.createEl("table", { cls: "aww-tracking-table" });
+		const thead = table.createEl("thead");
+		const headRow = thead.createEl("tr");
+		headRow.createEl("th", { text: "Day" });
+		headRow.createEl("th", {
+			text: "Stress",
+			cls: "aww-tracking-stress-cell",
+		});
+		headRow.createEl("th", { text: "Details" });
+
+		const tbody = table.createEl("tbody");
+		for (const day of summary.days) {
+			this.renderTrackingDayRow(tbody, day);
+		}
+	}
+
+	private renderTrackingDayRow(
+		tbody: HTMLElement,
+		day: DayTracking
+	): void {
+		const tr = tbody.createEl("tr");
+
+		const dayTd = tr.createEl("td", { cls: "aww-tracking-day-cell" });
+		const link = dayTd.createEl("a", {
+			cls: "aww-tracking-day-link",
+			text: day.date.format("ddd D"),
+			attr: { title: day.dateISO },
+		});
+		link.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			void this.app.workspace.openLinkText(day.path, "", false);
+		});
+
+		const stressTd = tr.createEl("td", { cls: "aww-tracking-stress-cell" });
+		stressTd.appendChild(this.createStressBadge(day.stress));
+
+		const detailsTd = tr.createEl("td", { cls: "aww-tracking-details-cell" });
+		const activityValues = Object.values(day.activities).flat();
+		if (activityValues.length > 0) {
+			detailsTd.createDiv({
+				cls: "aww-tracking-detail-activities",
+				text: activityValues.join(", "),
+			});
+		}
+		if (day.moods.length > 0) {
+			detailsTd.createDiv({
+				cls: "aww-tracking-detail-moods",
+				text: day.moods.join(", "),
+			});
+		}
+		if (day.tags.length > 0) {
+			const tagWrap = detailsTd.createDiv({
+				cls: "aww-tracking-detail-tags",
+			});
+			for (const tag of day.tags) {
+				tagWrap.createSpan({
+					cls: "aww-tracking-inline-tag",
+					text: tag,
+				});
+			}
+		}
+		if (
+			activityValues.length === 0 &&
+			day.moods.length === 0 &&
+			day.tags.length === 0
+		) {
+			detailsTd.createSpan({
+				cls: "aww-tracking-empty-cell",
+				text: "—",
+			});
+		}
+	}
+
+	private createStressBadge(
+		level: number | null,
+		label?: string
+	): HTMLSpanElement {
+		const span = document.createElement("span");
+		if (level === null) {
+			span.addClass("aww-stress-badge", "aww-stress-empty");
+			span.setText("∅");
+			return span;
+		}
+		const clamped = Math.max(1, Math.min(10, Math.round(level)));
+		span.addClass("aww-stress-badge", `aww-stress-${clamped}`);
+		span.setText(label ?? String(level));
+		return span;
 	}
 }
