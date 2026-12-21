@@ -8,6 +8,11 @@ model = "local"
 # (requires a model with good tool-use support).
 # follow_links = true
 
+# Read period tasks, plans, previous retros, logged time and numeric metrics.
+# Requires a tool-capable model. Independent of follow_links.
+# retro_tools = true
+# journal_section = "Journal and events"
+
 # Optional Calendar context provider for `aww motd -c`
 # [calendar]
 # provider = "macos"            # "none" | "macos"

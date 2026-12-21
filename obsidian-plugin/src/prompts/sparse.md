@@ -1,0 +1,1 @@
+This daily entry has no journal prose. Override the usual outline. Write only a short list of today's recorded measurements under “### Health and activity”. If none exist, write only “No journal observations recorded.” Skip tool calls, prior events, plans, interpretations, questions and tags. Describe only what was recorded. The kind of day the author had is unknown.

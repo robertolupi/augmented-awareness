@@ -8,6 +8,7 @@ AWW Retrospectives reads your Obsidian vault journal notes and aggregates them i
 
 ## Key Features
 
+- **Retrospective tools**. Enable this setting with a tool-capable AI Providers model to let each review read directly linked notes, enclosing plans, the previous review, journal tasks, logged time and numeric daily metrics. The provider receives requested evidence. The option defaults to off. Force regeneration to update a cached review after changing a linked note.
 - **Multi-Level Horizons**: Generates Daily (`YYYY-MM-DD`), Weekly (`YYYY-Www`), Monthly (`YYYY-MM`), and Yearly (`YYYY`) retrospectives.
 - **DAG Dependency Planner**: Higher-level retrospectives automatically resolve and aggregate lower-level dependencies (e.g. Monthly aggregates weeks and daily journal notes).
 - **Smart Modification Invalidation (`mtime`)**: Reuses up-to-date retrospectives without redundant model calls unless source journal notes have changed since the retrospective was created.

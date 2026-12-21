@@ -127,22 +127,18 @@ export interface PrepareInputOptions {
 	metrics?: [string, string][];
 }
 
-/**
- * Port of retro_gen.page_content() for a daily node: a `Page: [[<name>]]`
- * prefix line, the cleaned content, then one line per metric whose key is
- * present in the frontmatter, in metric-table order.
- */
+export function journalBody(rawText: string, ignored: string[] = []): string {
+	return stripSections(stripCodeBlocks(stripFrontmatter(rawText)), ignored);
+}
+
+/** Add the page label and configured frontmatter metrics to the cleaned body. */
 export function prepareInput(
 	pageName: string,
 	rawText: string,
 	opts: PrepareInputOptions = {}
 ): string {
 	const fm = frontmatterOf(rawText);
-	let content = stripFrontmatter(rawText);
-	content = stripCodeBlocks(content);
-	if (opts.ignoredHeaders && opts.ignoredHeaders.length > 0) {
-		content = stripSections(content, opts.ignoredHeaders);
-	}
+	const content = journalBody(rawText, opts.ignoredHeaders);
 	const parts = [`Page: [[${pageName}]]`, content];
 	if (Object.keys(fm).length > 0 && opts.metrics) {
 		for (const [key, template] of opts.metrics) {

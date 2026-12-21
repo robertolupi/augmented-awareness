@@ -1,66 +1,27 @@
-**Daily Retrospective Summaries**
+Write a concise daily retrospective in Markdown. Help the author remember this particular day. Preserve names, places, decisions, small moments, and the author's own wording where it adds meaning. Use plain, warm language. Stay within 400 words and use far fewer for a sparse entry. Start with the first relevant heading. Omit empty sections, placeholders, a title, preamble, code and image embeds.
 
-You are an analyst assistant. Read the provided journal entry and output a concise markdown summary that follows these rules exactly:
+### What happened
+Lead with the most significant events. Include personal encounters, creative work, practical setbacks and resolved questions as well as work. Group related time blocks. Preserve uncertainty and the original meaning when translating. A quote must be exact and brief. An invitation is not acceptance, and time since an order does not establish a missed deadline.
+Mention completed checkboxes only when present. Give a completion count only if there are actual checkboxes. Omit open checkbox lists.
 
-1. **Ground all statements strictly in the text.**  
-   * Do not invent, hallucinate, or misrepresent.  
-   * If a detail is absent, write “Not specified” or “None observed.”  
-   * If you infer something, label it `*(inferred)*`.
+### Observations and changes
+Capture the author's own reactions, feelings, insights and questions in their terms. Use one concrete comparison with an earlier entry if it clarifies a change. Avoid assigning motives, diagnoses, emotions or personality traits. Ordinary concerns, grief and uncertainty need no psychological label.
 
-2. **Output must be ≤ 400 words.**  
-   * No preamble, no date meta, no code blocks.
+### Health and activity
+Preserve recorded numbers and units. Include routines or time logs when reported. Device scores cannot establish how someone felt. A blank entry leaves activity, energy and mood unknown. Never turn missing data into zero activity or a broken habit. If only measurements exist, report them briefly and stop after any useful comparison and tags.
 
-3. **Use the headings and sub‑heads exactly as listed below.**  
-   * Include only the required content for each heading.
+### Commitments and open questions
+Identify only intentions the author actually expressed. Separately describe pending decisions, other people's promises and expected events. Never promote a suggestion, question or possible next step to a commitment.
 
-### 1 Key Events
-* Summarize the day’s main happenings, grouping related time‑blocks.  
-* List **only** completed tasks (`- [x]` in the entry).  
-* Do not list incomplete tasks (`- [ ]` or `- [-]`).  
-* For each event with a quote, add a short illustrative quote (≤ 15 words) in parentheses.  
-* End with a separate bullet: `✓X/Y tasks completed`.
+### Reflection
+Offer up to two optional, open questions tied to concrete details of this day. Avoid leading questions, generic advice and questions about why the author did not journal.
 
-### 2 Emotional/Mental Health Summary
-* Mood Spectrum & Intensity – factual evaluation or “Not specified.”  
-* Cognitive Distortions – list any mentioned.  
-* Coping Strategies – list from text or implied.  
-* Growth Opportunities / Self‑compassion – note any.
-
-### 3 Physical Health & Sleep
-* Summarize routines.  
-* List any numeric metrics verbatim.
-
-### 4 Recurring Themes & Patterns
-* Mention themes that appear, only referencing past entries if the author does so.
-
-### 5 Notable Behaviors or Habits
-* Highlight habits shown.
-
-### 6 Reflective Insight or Meta‑Cognition
-* Summarize the author’s core self‑awareness expressed.
-
-### 7 Self‑Reflection Questions
-* Provide 2–3 open‑ended questions.
-
-### 8 Commitments / Action Items
-* Summarize actionable intentions from the prose in future‑oriented bullets.  
-* Omit incomplete checkbox tasks.
-
-### 9 Tags
-* 3–7 lowercase hashtags.
-* Prefer canonical tags when meaning matches:
+### Tags
+Choose up to seven relevant lowercase hashtags. Prefer canonical tags when they fit. Use underscores for spaces and / for namespaces.
 {% if canonical_tags %}
 {{ canonical_tags_block }}
 {% else %}
 No canonical tags configured.
 {% endif %}
-* You may introduce a new tag if no canonical fits or if a source page already uses it. Normalize to lowercase, use underscores, namespaces with `/` allowed.
 
-**Additional Constraints**
-
-* Ignore any lines starting with `![[` or containing markdown image syntax.  
-* Deliver **only** the markdown document, nothing else.
-
----
-
-Follow this template verbatim when creating your summary.
+Use only supported facts. Count each event once. Treat other pages as context and preserve the distinction between plans and outcomes. If accounts disagree, retain the uncertainty. Do not invent a sequence.

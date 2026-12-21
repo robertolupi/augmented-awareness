@@ -1,5 +1,7 @@
+import { App, TFile, moment } from "obsidian";
+import { AIProvidersModelAdapter } from "../src/adapters/Model";
+import { retroTools, linkedPages } from "../src/core/tools/retro";
 import { describe, expect, it } from "vitest";
-import { moment } from "obsidian";
 import { ModelAdapter } from "../src/adapters/Model";
 import { VaultStore } from "../src/adapters/VaultStore";
 import { generateRetrospectives } from "../src/core/generate";
@@ -61,6 +63,21 @@ class MockModelAdapter implements ModelAdapter {
 }
 
 describe("generateRetrospectives", () => {
+	it("asks for measurements only on a blank template, preserving explicit future embeds", async () => {
+		const vault = new MemoryVaultStore();
+		const model = new MockModelAdapter();
+		const plan = buildPlan(moment("2026-12-16"), "daily");
+		const template = "---\nsleep_score: 73\n---\n# 2026-12-16\n## Journal\n---\n![[2026-W51#Weekly Goals]]";
+		for (const text of [template, template + "\n![[Y2027#Horizons of Focus]]"]) {
+			await vault.write(plan.root.journalPath, text);
+			await generateRetrospectives({ plan, model, vault, alwaysRegenerateRoot: true,
+				metricTemplates: [["sleep_score", "Sleep {}"]] });
+		}
+		expect(model.calls[0].user).toContain("Sleep 73");
+		expect(model.calls[0].user).toContain("Override the usual outline");
+		expect(model.calls[1].user).not.toContain("Override the usual outline");
+	});
+
 	it("generates a single daily retrospective", async () => {
 		const vault = new MemoryVaultStore();
 		const model = new MockModelAdapter();
@@ -357,3 +374,110 @@ describe("generateRetrospectives", () => {
 	});
 });
 
+
+describe("retrospective evidence", () => {
+	const settings = { journalDir: "logs", retroDir: "reviews", journalSection: "Events" };
+
+	it("scopes logged minutes, tasks, plans, metrics and comparisons to a historical ISO week", async () => {
+		const vault = new MemoryVaultStore();
+		const node = buildPlan(moment("2025-01-01"), "weekly", "logs", "reviews").root;
+		await vault.write("logs/2024/12/2024-12-30.md",
+			"---\nstress: 0\n---\n- [x] Done\n## Events\n23:45 - 00:15 late\n11:00 open\n## Hidden\n- [ ] Secret");
+		await vault.write("logs/2025/01/2025-01-01.md", "---\nstress: 6\n---\n- [ ] Pending");
+		await vault.write("logs/2025/01/2025-01-06.md", "---\nstress: 9\n---\n- [x] Future");
+		await vault.write("logs/2024/months/2024-12.md", "## Goals\nDecember plan\n## Retrospective\nLater outcome");
+		await vault.write("logs/2025/months/2025-01.md", "## Monthly Goals\nJanuary plan");
+		await vault.write("reviews/2024/weeks/r2024-W52.md", "previous");
+		const tools = retroTools({} as App, vault, node, [], settings, ["Hidden"]);
+		const tasks = await tools.execute("read_tasks", {});
+		expect(tasks).toContain("1/2 checked");
+		expect(tasks).not.toMatch(/Secret|Future/);
+		expect(await tools.execute("get_busy_summary", {})).toContain("1 closed events, 30 logged minutes");
+		expect(await tools.execute("aggregate_metrics", { metric: "stress" })).toContain("2/7 days, mean 3.00");
+		expect(await tools.execute("get_previous_retro", {})).toContain("previous");
+		const plans = await tools.execute("get_goals", {});
+		expect(plans).toContain("December plan");
+		expect(plans).toContain("January plan");
+		expect(plans).not.toContain("Later outcome");
+		expect(await tools.execute("search_vault", {})).toContain("Unknown");
+	});
+
+	it("round trips a linked note through the provider with only the six allowed tools", async () => {
+		const vault = new MemoryVaultStore();
+		const plan = buildPlan(moment("2025-01-01"), "daily", "logs", "reviews");
+		await vault.write(plan.root.journalPath, "[[Alpha#Goal|A]] and [[2026-01-01#Event]]");
+		await vault.write("Alpha.md", "## Goal\nBackground\n## Unrelated\nSecret");
+		expect(linkedPages(await vault.read(plan.root.journalPath))).toEqual(["Alpha#Goal", "2026-01-01#Event"]);
+		let calls = 0;
+		const app = {
+			metadataCache: { getFirstLinkpathDest: (name: string) => {
+				expect(name).toBe("Alpha");
+				return Object.assign(new TFile(), { path: "Alpha.md", basename: "Alpha" });
+			} },
+			aiProviders: {
+				checkCompatibility() {},
+				providers: [{ id: "test", model: "test" }],
+				async toolsExecute({ tools, messages }: any) {
+					expect(tools.map((t: any) => t.function.name)).toEqual([
+						"read_pages", "read_tasks", "get_goals", "get_previous_retro", "get_busy_summary", "aggregate_metrics",
+					]);
+					expect(messages[0].content).toContain("wiki links");
+					expect(messages[1].content).toContain("2025-01-01 to 2025-01-01");
+					if (++calls === 1) return { tool_calls: [{ id: "a", function: {
+						name: "read_pages", arguments: JSON.stringify({ pages: ["Alpha", "Unlinked"] }),
+					} }] };
+					expect(messages.at(-1).content).toContain("Background");
+					expect(messages.at(-1).content).not.toContain("Secret");
+					return { content: "Enriched summary" };
+				},
+			},
+		} as unknown as App;
+		await generateRetrospectives({
+			plan, vault, model: new AIProvidersModelAdapter(app, "test", ""),
+			createTools: (node, links) => retroTools(app, vault, node, links, settings, ["Hidden"]),
+		});
+		expect(calls).toBe(2);
+		expect(await vault.read(plan.root.targetPath)).toContain("Enriched summary");
+		expect(await vault.read(plan.root.targetPath)).toContain('"sources":["Alpha.md#Goal"]');
+	});
+
+	it("allows an explicit future planning section without widening the request", async () => {
+		const vault = new MemoryVaultStore();
+		const node = buildPlan(moment("2025-01-01"), "daily", "logs", "reviews").root;
+		const path = "logs/2027/Y2027.md";
+		await vault.write(path, "## Horizons of Focus\n### Priorities\nMusic\n## Review\nSecret");
+		const app = { metadataCache: { getFirstLinkpathDest(name: string) {
+			expect(name).toBe("Y2027");
+			return Object.assign(new TFile(), { path, basename: name });
+		} } } as unknown as App;
+		const links = linkedPages("[[Y2027#Horizons of Focus|Plans]]");
+		const tools = retroTools(app, vault, node, links, settings, []);
+		expect(await tools.execute("get_goals", {})).not.toContain("Music");
+		const result = await tools.execute("read_pages", { pages: ["Y2027", "2027-01-01", "Y2027#Review"] });
+		expect(result).toContain("Music");
+		expect(result).not.toContain("Secret");
+		expect(tools.calls[1].sources).toEqual([path + "#Horizons of Focus"]);
+	});
+
+	it.each([["", "No time logs"], ["10:00 Open", "Only open"], ["10:00 - 10:00 Done", "0 logged minutes"]])(
+		"distinguishes missing data and measured zero for %s", async (event, expected) => {
+			const vault = new MemoryVaultStore();
+			const node = buildPlan(moment("2025-01-01"), "daily", "logs", "reviews").root;
+			await vault.write(node.journalPath, "## Events\n" + event);
+			const tools = retroTools({} as App, vault, node, [], settings, []);
+			expect(await tools.execute("read_tasks", {})).toContain("unknown");
+			expect(await tools.execute("get_busy_summary", {})).toContain(expected);
+		}
+	);
+
+	it("preserves the prior review on empty output", async () => {
+		const vault = new MemoryVaultStore();
+		const plan = buildPlan(moment("2025-01-01"), "daily");
+		await vault.write(plan.root.journalPath, "Today");
+		await vault.write(plan.root.targetPath, "Original");
+		await expect(generateRetrospectives({
+			vault, plan, alwaysRegenerateRoot: true, model: { generate: async () => "<think>thinking</think>" },
+		})).rejects.toThrow("Empty retrospective");
+		expect(await vault.read(plan.root.targetPath)).toBe("Original");
+	});
+});

@@ -125,6 +125,8 @@ class Settings(BaseSettings):
         default_factory=list,
         description="Headers of daily journal sections to exclude when generating retrospectives or MOTD.",
     )
+    retro_tools: bool = False
+    journal_section: str = "Journal and events"
     follow_links: bool = Field(
         default=False,
         description="Allow retrospective/MOTD agents to follow [[wiki links]] and read linked vault pages.",

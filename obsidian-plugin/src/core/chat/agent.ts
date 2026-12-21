@@ -4,7 +4,7 @@
 import { App } from "obsidian";
 import type { AIProviderEntry, AIProvidersService } from "../../adapters/Model";
 import { CHAT_TOOLS, executeTool } from "../tools/registry";
-import { prepareOutput } from "../output";
+import type { RetroTools } from "../tools/retro";
 
 export interface ChatMessage {
 	id: string;
@@ -34,6 +34,7 @@ export class ChatCancelledError extends Error {
 }
 
 export interface RunChatAgentOptions {
+	tools?: RetroTools;
 	app: App;
 	provider: AIProviderEntry;
 	model?: string;
@@ -129,7 +130,7 @@ export async function runChatAgent(
 					provider,
 					model: model || provider.model,
 					messages: openAiMessages,
-					tools: CHAT_TOOLS,
+					tools: options.tools?.definitions ?? CHAT_TOOLS,
 					abortController,
 					onProgress: (chunk: string, accumulated: string) => {
 						latestAccumulated = accumulated;
@@ -139,6 +140,7 @@ export async function runChatAgent(
 					},
 				});
 			} else {
+				if (options.tools) throw new Error("Retrospective tools require AI Providers toolsExecute.");
 				// Fallback to standard execute if toolsExecute is absent
 				const text = await aiProviders.execute({
 					provider,
@@ -212,11 +214,9 @@ export async function runChatAgent(
 					onToolCallStart(toolName, args);
 				}
 
-				const result = await executeTool(toolName, args, {
-					app,
-					journalDir,
-					retroDir,
-				});
+				const result = options.tools
+					? await options.tools.execute(toolName, args)
+					: await executeTool(toolName, args, { app, journalDir, retroDir });
 
 				if (abortController.signal.aborted) {
 					throw new ChatCancelledError(

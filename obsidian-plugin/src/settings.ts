@@ -3,6 +3,7 @@ import type AwwRetroPlugin from "./main";
 import type { AIProviderEntry, AIProvidersService } from "./adapters/Model";
 
 export interface AwwRetroSettings {
+	retroTools: boolean;
 	providerId: string;
 	model: string;
 	journalDir: string;
@@ -38,6 +39,7 @@ export const DEFAULT_METRIC_TEMPLATES = [
 ].join("\n");
 
 export const DEFAULT_SETTINGS: AwwRetroSettings = {
+	retroTools: false,
 	providerId: "",
 	model: "",
 	journalDir: "journal",
@@ -308,6 +310,14 @@ export class AwwRetroSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					})
 			);
+
+		new Setting(containerEl)
+			.setName("Retrospective tools")
+			.setDesc("Let a tool-capable model read linked notes, plans, previous reviews, tasks, time logs and metrics. Retrieved content is sent to the selected provider.")
+			.addToggle(toggle => toggle.setValue(this.plugin.settings.retroTools).onChange(async value => {
+				this.plugin.settings.retroTools = value;
+				await this.plugin.saveSettings();
+			}));
 
 		new Setting(containerEl)
 			.setName("Journal events section")

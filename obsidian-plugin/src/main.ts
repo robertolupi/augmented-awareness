@@ -2,6 +2,7 @@ import { Notice, Plugin, TFile, TFolder, moment, normalizePath } from "obsidian"
 import { AIProvidersModelAdapter } from "./adapters/Model";
 import { ObsidianVaultStore } from "./adapters/VaultStore";
 import { Level } from "./core/calendar";
+import { retroTools } from "./core/tools/retro";
 import { generateRetrospectives } from "./core/generate";
 import { parseJournalOrRetroPath } from "./core/paths";
 import { buildPlan } from "./core/plan";
@@ -416,6 +417,10 @@ export default class AwwRetroPlugin extends Plugin {
 				plan,
 				model,
 				vault,
+				createTools: this.settings.retroTools
+					? (node, links) => retroTools(this.app, vault, node, links, this.settings,
+						parseIgnoredHeadings(this.settings.ignoredHeadings))
+					: undefined,
 				canonicalTags: parseCanonicalTags(this.settings.canonicalTags),
 				ignoredHeadings: parseIgnoredHeadings(
 					this.settings.ignoredHeadings

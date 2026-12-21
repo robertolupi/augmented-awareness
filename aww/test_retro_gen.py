@@ -22,6 +22,13 @@ class RecursiveGeneratorForTesting(
         self.saved_nodes[target_page] = (target_page, sources, levels)
 
 
+def test_daily_template_preserves_explicit_links():
+    template = "# 2026-12-16\n## Journal and events\n---\n![[2026-W51#Weekly Goals]]"
+    assert not retro_gen.has_daily_observations(template)
+    assert retro_gen.has_daily_observations(template + "\n![[Y2027#Horizons of Focus]]")
+    assert retro_gen.has_daily_observations(template + "\n#music Wrote a song")
+
+
 def test_recursive_generator(tmp_vault):
     sel = retro.Selection(tmp_vault, datetime.date(2025, 4, 1), Level.yearly)
     g = RecursiveGeneratorForTesting(sel)
@@ -245,6 +252,11 @@ def test_recursive_generator_follows_wiki_links(tmp_vault, monkeypatch):
 
     assert result is not None
     assert tool_returns, "agent never called read_pages_tool"
+    assert result.page.frontmatter()["tool_calls"] == [{
+        "tool": "read_pages",
+        "requested": ["Personal Values Charter"],
+        "sources": ["Personal Values Charter.md"],
+    }]
     assert "I value integrity and curiosity." in tool_returns[0]
     assert any(
         "Linked pages referenced in the input: [[Personal Values Charter]]" in p

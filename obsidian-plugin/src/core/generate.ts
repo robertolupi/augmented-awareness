@@ -1,12 +1,16 @@
 import { ModelAdapter } from "../adapters/Model";
 import { VaultStore } from "../adapters/VaultStore";
-import { prepareInput } from "./input";
+import { journalBody, prepareInput } from "./input";
+import sparseGuidance from "../prompts/sparse.md";
 import { prepareOutput } from "./output";
 import { progressiveBackupPath } from "./paths";
 import { Plan, PlanNode } from "./plan";
-import { renderRetroPrompt } from "./prompts";
+import { renderRetroPrompt, renderTemplate } from "./prompts";
+import { linkedPages, periodDays, RetroTools } from "./tools/retro";
+import guidance from "../prompts/retro_context.md";
 
 export interface GenerateOptions {
+	createTools?: (node: PlanNode, links: string[]) => RetroTools;
 	plan: Plan;
 	model: ModelAdapter;
 	vault: VaultStore;
@@ -80,14 +84,17 @@ function formatNote(
 	body: string,
 	targetName: string,
 	sourceItems: string[],
-	modelName?: string
+	modelName?: string,
+	calls?: RetroTools["calls"]
 ): string {
 	const content = prepareOutput(body, targetName);
+	if (content.trim() === "# " + targetName) throw new Error("Empty retrospective received.");
 	const fm: string[] = ["---"];
 	if (modelName) {
 		fm.push(`model_name: ${JSON.stringify(modelName)}`);
 	}
 	fm.push(`ctime: ${JSON.stringify(new Date().toISOString())}`);
+	if (calls) fm.push("tool_calls: " + JSON.stringify(calls));
 	if (sourceItems.length > 0) {
 		fm.push("sources:");
 		for (const src of sourceItems) {
@@ -235,11 +242,17 @@ export async function generateRetrospectives(
 				);
 
 				const sourceContents: string[] = [];
+				let sparse = false;
 				const sourceItems: string[] = [];
 
 				// Check same-level journal note
 				if (await vault.exists(node.journalPath)) {
 					const raw = await vault.read(node.journalPath);
+					if (node.level === "daily") {
+						sparse = journalBody(raw, ignoredHeadings).split("\n").every(line =>
+							!line.trim() || /^(?:#+\s+.*|-{3,}|!\[\[\d{4}-W\d{2}#Weekly Goals\]\])$/.test(line.trim())
+						);
+					}
 					const cleaned = prepareInput(node.journalName, raw, {
 						ignoredHeaders: ignoredHeadings,
 						metrics: metricTemplates,
@@ -252,7 +265,8 @@ export async function generateRetrospectives(
 				for (const src of node.sources) {
 					const srcContent = results.get(src.key);
 					if (srcContent) {
-						sourceContents.push(srcContent);
+						// Child metadata (including tool traces) is not evidence or a link grant.
+						sourceContents.push(srcContent.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
 						sourceItems.push(`[[${src.targetName}]]`);
 					}
 				}
@@ -263,22 +277,36 @@ export async function generateRetrospectives(
 					return;
 				}
 
-				const userPrompt = sourceContents.join("\n\n");
-				const systemPrompt = renderRetroPrompt(
+				let userPrompt = sourceContents.join("\n\n");
+				let systemPrompt = renderRetroPrompt(
 					node.level,
 					canonicalTags
 				);
 
-				const generatedText = await model.generate(
-					systemPrompt,
-					userPrompt,
-					signal
-				);
+				let tools: RetroTools | undefined;
+				if (options.createTools) {
+					const links = linkedPages(userPrompt.replace(/^Page: \[\[.*?\]\]\r?\n/, ""));
+					tools = options.createTools(node, links);
+					const days = periodDays(node);
+					systemPrompt += "\n\n" + renderTemplate(guidance, { follow_links: true, period_tools: true });
+					userPrompt += "\n\nReview period: " + days[0].format("YYYY-MM-DD")
+						+ " to " + days[days.length - 1].format("YYYY-MM-DD");
+					if (links.length) userPrompt += "\nUse read_pages for relevant links: " + links.join(", ");
+				}
+				if (sparse) userPrompt += "\n\n" + sparseGuidance;
+				const generatedText = await model.generate(systemPrompt, userPrompt, signal, tools);
 
 				if (signal?.aborted) {
 					throw new DOMException("Generation cancelled", "AbortError");
 				}
 
+				const finalNote = formatNote(
+					generatedText,
+					node.targetName,
+					sourceItems,
+					modelName,
+					tools?.calls
+				);
 				// Archive existing target file if present
 				if (await vault.exists(node.targetPath)) {
 					const backupPath = await getNextBackupPath(
@@ -288,12 +316,6 @@ export async function generateRetrospectives(
 					await vault.rename(node.targetPath, backupPath);
 				}
 
-				const finalNote = formatNote(
-					generatedText,
-					node.targetName,
-					sourceItems,
-					modelName
-				);
 				await vault.write(node.targetPath, finalNote);
 				results.set(node.key, finalNote);
 				created.push(node.targetPath);

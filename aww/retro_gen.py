@@ -2,19 +2,19 @@ import asyncio
 import hashlib
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 import yaml
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
+from pydantic_ai.usage import UsageLimits
 
 from aww.config import Settings
-from aww.deps import ChatDeps
-from aww.obsidian import Level, Page, extract_wiki_links
+from aww.obsidian import Level, Page
 from aww.prompts import get_prompt_template
 from aww.retro import CachePolicy, Node, Selection
-from aww.tools import FOLLOW_LINKS_PROMPT, read_pages_tool
+from aww.retro_tools import PERIOD_TOOLS, RetroContext, linked_pages, read_pages_tool
 
 
 def md5(s: str) -> str:
@@ -60,7 +60,19 @@ METRIC_FORMATTERS = {
 async def page_content(node, ignored_journal_headers: list[str] | None = None) -> str:
     """Return the content of a node's page, including formatted frontmatter metrics if present."""
     ignored = ignored_journal_headers if node.level == Level.daily else None
-    content = [f"Page: [[{node.page.name}]]", node.page.content(ignored_headers=ignored)]
+    return format_page_content(node, node.page.content(ignored_headers=ignored))
+
+
+def has_daily_observations(body: str) -> bool:
+    """Ignore empty template headings, separators and the weekly goals embed."""
+    return any(
+        line.strip() and not re.fullmatch(r"(?:#+\s+.*|-{3,}|!\[\[\d{4}-W\d{2}#Weekly Goals\]\])", line.strip())
+        for line in body.splitlines()
+    )
+
+
+def format_page_content(node: Node, body: str) -> str:
+    content = [f"Page: [[{node.page.name}]]", body]
     if fm := node.page.frontmatter():
         for key, fmt in METRIC_FORMATTERS.items():
             if (value := fm.get(key)) is not None:
@@ -73,6 +85,8 @@ async def prepare_output(node, result, target_page) -> str:
     output = result.output.strip()
     if m := MARKDOWN_RE.match(output):
         output = m.group(1)
+    if not output.strip():
+        raise ValueError("Empty retrospective received.")
     output = output.replace("![[", "[[")
     output_title = f"# {target_page.name}"
     output = output_title + "\n\n" + output
@@ -106,7 +120,13 @@ class RecursiveGenerator:
         settings = Settings()
         self.ignored_journal_headers = settings.ignored_journal_headers
         self.follow_links = settings.follow_links
-        self.deps = ChatDeps(vault=sel.vault) if self.follow_links else None
+        tools = [read_pages_tool] if self.follow_links else []
+        period_tools = settings.retro_tools and not prompt_prefix
+        if period_tools:
+            tools.extend(PERIOD_TOOLS)
+        self.deps = RetroContext(
+            sel.vault, sel.root.level, sel.dates, [], self.ignored_journal_headers, settings.journal_section
+        ) if tools else None
         normalized_tags = {}
         for tag, desc in (settings.tags or {}).items():
             normalized_tag = tag.strip().lower().replace(" ", "_")
@@ -132,23 +152,15 @@ class RecursiveGenerator:
             )
             for l in Level
         }
-        if self.follow_links:
-            self.prompts = {
-                l: prompt + FOLLOW_LINKS_PROMPT for l, prompt in self.prompts.items()
-            }
-            self.agents = {
-                l: Agent(
-                    model=model,
-                    system_prompt=self.prompts[l],
-                    deps_type=ChatDeps,
-                    tools=[read_pages_tool],
-                )
-                for l in Level
-            }
-        else:
-            self.agents = {
-                l: Agent(model=model, system_prompt=self.prompts[l]) for l in Level
-            }
+        if tools:
+            guidance = get_prompt_template("retro_context.md").render(
+                follow_links=self.follow_links, period_tools=period_tools
+            )
+            self.prompts = {level: f"{prompt}\n\n{guidance}" for level, prompt in self.prompts.items()}
+        self.agents = {
+            level: Agent(model=model, system_prompt=prompt, deps_type=RetroContext, tools=tools)
+            for level, prompt in self.prompts.items()
+        }
         self.sel = sel
         self.semaphore = asyncio.Semaphore(concurrency_limit)
 
@@ -198,28 +210,47 @@ class RecursiveGenerator:
         )
 
         source_content = [result.output for result in source_results if result]
+        sparse = False
         if node.page:
-            source_content.insert(
-                0, await page_content(node, self.ignored_journal_headers)
-            )
+            ignored = self.ignored_journal_headers if node.level == Level.daily else None
+            body = node.page.content(ignored_headers=ignored)
+            if node.level == Level.daily and not self.prompt_prefix:
+                sparse = not has_daily_observations(body)
+            source_content.insert(0, format_page_content(node, body))
         if not source_content:
             return None
 
+        # The generator's synthetic Page: [[name]] label is not an explicit link.
+        links = []
         if self.follow_links:
-            if links := extract_wiki_links("\n".join(source_content)):
+            bodies = source_content.copy()
+            if node.page:
+                bodies[0] = bodies[0].partition("\n")[2]
+            links = linked_pages("\n".join(bodies))
+        if self.deps:
+            source_content.append(f"Review period: {min(node.dates)} to {max(node.dates)}.")
+            if links:
                 linked = ", ".join(f"[[{name}]]" for name in links)
                 source_content.append(
                     f"Linked pages referenced in the input: {linked}. "
-                    "Use the read_pages tool to read the relevant ones before writing your output."
+                    "Use read_pages_tool to read the relevant ones before writing your output."
                 )
 
+        if sparse:
+            source_content.append(get_prompt_template("sparse.md").render())
         agent = self.agents[node.level]
         model_name = agent.model.model_name
         sys_prompt = self.prompts[node.level]
 
+        deps = None
         async with self.semaphore:
             if self.deps is not None:
-                result = await agent.run(user_prompt=source_content, deps=self.deps)
+                deps = replace(self.deps, level=node.level, dates=sorted(node.dates), links=links)
+                result = await agent.run(
+                    user_prompt=source_content,
+                    deps=deps,
+                    usage_limits=UsageLimits(request_limit=8, tool_calls_limit=12),
+                )
             else:
                 result = await agent.run(user_prompt=source_content)
 
@@ -238,6 +269,8 @@ class RecursiveGenerator:
             requests=getattr(usage, "requests", 1),
         )
 
+        if deps is not None:
+            frontmatter["tool_calls"] = deps.calls
         output = await prepare_output(node, result, target_page)
         await self.save_page(
             target_page, output, sources, context_levels, frontmatter, node.page

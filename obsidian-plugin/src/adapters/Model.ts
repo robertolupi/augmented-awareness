@@ -1,4 +1,6 @@
 import { App } from "obsidian";
+import type { RetroTools } from "../core/tools/retro";
+import { runChatAgent } from "../core/chat/agent";
 
 /**
  * Model adapter boundary (doc/obsidian-plugin-design.md, "Proposed modules"
@@ -9,7 +11,8 @@ export interface ModelAdapter {
 	generate(
 		system: string,
 		user: string,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		tools?: RetroTools
 	): Promise<string>;
 }
 
@@ -135,7 +138,8 @@ export class AIProvidersModelAdapter implements ModelAdapter {
 	async generate(
 		system: string,
 		user: string,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		tools?: RetroTools
 	): Promise<string> {
 		if (signal?.aborted) {
 			throw new DOMException("Generation was cancelled", "AbortError");
@@ -167,6 +171,15 @@ export class AIProvidersModelAdapter implements ModelAdapter {
 			});
 		}
 		try {
+			if (tools) {
+				const result = await runChatAgent({
+					app: this.app, provider, model: this.model, systemPrompt: system,
+					messages: [{ id: "retro", role: "user", content: user, timestamp: Date.now() }],
+					abortController, tools,
+				});
+				if (!result.finalContent.trim()) throw new Error("No final retrospective received within eight turns.");
+				return result.finalContent;
+			}
 			// Passing an AbortController (even without streaming) selects the
 			// modern SDK path, where execute() resolves to the full text
 			// instead of the deprecated chainable chunk handler.
