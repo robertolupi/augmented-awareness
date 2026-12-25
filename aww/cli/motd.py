@@ -24,6 +24,7 @@ from aww.integrations import (
     format_dayflow_weekly,
     format_reminders,
 )
+from aww.motd_filters import filter_tasks, journal_questions, split_retro_questions
 from aww.obsidian import Level, extract_wiki_links
 from aww.prompts import select_prompt_template
 from aww.retro_gen import METRIC_FORMATTERS
@@ -74,12 +75,14 @@ def get_motd_context(
     """
     today = target_date or datetime.date.today()
     context = []
+    # None until today's note turns out to have its own self-reflection questions.
+    open_questions: list[str] | None = None
     if daily:
         daily_notes = vault.page(today, Level.daily)
         if daily_notes:
-            context.append(
-                "=== DAILY NOTES ===\n" + daily_notes.content(ignored_headers=ignored_headers)
-            )
+            daily_content = daily_notes.content(ignored_headers=ignored_headers)
+            open_questions = journal_questions(daily_content)
+            context.append("=== DAILY NOTES ===\n" + filter_tasks(daily_content, today))
             if fm := daily_notes.frontmatter():
                 metrics = []
                 for key, fmt in METRIC_FORMATTERS.items():
@@ -92,7 +95,13 @@ def get_motd_context(
             today - datetime.timedelta(days=1), Level.daily
         )
         if yesterday_retro:
-            yesterday_content = yesterday_retro.content()
+            # Questions copied to today's note supersede the retrospective's: they
+            # are often reworded there, so an answered one can't be matched back.
+            yesterday_content, retro_questions = split_retro_questions(
+                yesterday_retro.content()
+            )
+            if open_questions is None:
+                open_questions = retro_questions
             if llm_model is not None:
                 yesterday_content = rewrite_yesterday_retrospective(
                     yesterday_content, llm_model
@@ -106,7 +115,11 @@ def get_motd_context(
         weekly_note = vault.page(today, Level.weekly)
         if weekly_note:
             if goals := weekly_note.section("Weekly Goals"):
-                context.append("=== WEEKLY GOALS ===\n" + goals)
+                context.append("=== WEEKLY GOALS ===\n" + filter_tasks(goals, today))
+    if open_questions:
+        context.append(
+            "=== OPEN QUESTIONS ===\n" + "\n".join(f"- {q}" for q in open_questions)
+        )
     if memory:
         scratchpad = vault.page_by_name("aww-scratchpad")
         if scratchpad:
