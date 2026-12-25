@@ -7,7 +7,14 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from aww.cli import main
 from aww.cli.motd import get_motd_agent, get_motd_context, rewrite_yesterday_retrospective
-from aww.integrations import CalendarEvent, IntegrationError, ReminderItem
+from aww.integrations import (
+    CalendarEvent,
+    DayflowCard,
+    DayflowCategoryTotal,
+    DayflowWeeklySummary,
+    IntegrationError,
+    ReminderItem,
+)
 from aww.obsidian import Level, Page, Vault
 from pydantic_ai.models.test import TestModel
 
@@ -342,3 +349,106 @@ def test_motd_cli_warns_when_calendar_flag_passed_without_provider(mock_vault):
     kwargs = mock_ctx.call_args.kwargs
     assert kwargs["calendar_provider"] is None
     assert kwargs["reminders_provider"] is None
+
+
+def test_get_motd_context_with_dayflow(mock_vault):
+    tz = datetime.timezone.utc
+    mock_vault.page.return_value = None
+    mock_vault.retrospective_page.return_value = None
+    mock_vault.page_by_name.return_value = None
+
+    dayflow_provider = MagicMock()
+    dayflow_provider.get_timeline.side_effect = lambda d: [
+        DayflowCard(
+            title=f"Work on {d.isoformat()}",
+            start=datetime.datetime(d.year, d.month, d.day, 10, 0, tzinfo=tz),
+            end=datetime.datetime(d.year, d.month, d.day, 10, 30, tzinfo=tz),
+            duration_minutes=30,
+            category="Coding",
+            summary="Made progress.",
+        )
+    ]
+    dayflow_provider.get_weekly.return_value = DayflowWeeklySummary(
+        week_start=datetime.datetime(2026, 12, 21, 4, 0, tzinfo=tz),
+        week_end=datetime.datetime(2026, 12, 28, 4, 0, tzinfo=tz),
+        tracked_minutes=90,
+        focus_minutes=75,
+        categories=(DayflowCategoryTotal(name="Coding", minutes=90, share=1.0),),
+    )
+
+    context = get_motd_context(
+        mock_vault,
+        daily=False,
+        yesterday=True,
+        weekly=True,
+        memory=False,
+        dayflow_provider=dayflow_provider,
+        target_date=datetime.date(2026, 12, 25),
+    )
+
+    full_context = "\n".join(context)
+    assert "=== TODAY'S DAYFLOW ===" in full_context
+    assert "Work on 2026-12-25" in full_context
+    assert "=== YESTERDAY'S DAYFLOW ===" in full_context
+    assert "Work on 2026-12-24" in full_context
+    assert "=== WEEKLY DAYFLOW ===" in full_context
+    assert "Tracked: 1h 30m (Focus: 1h 15m)" in full_context
+
+
+def test_motd_cli_dayflow_flag_passes_provider(mock_vault, tmp_path, monkeypatch):
+    cfg = tmp_path / "aww.toml"
+    cfg.write_text(
+        f"""
+model = "local"
+vault_path = "{tmp_path}"
+
+[dayflow]
+provider = "cli"
+"""
+    )
+    monkeypatch.setenv("AWW_CONFIG_FILE", str(cfg))
+
+    runner = CliRunner()
+    mock_model = MagicMock()
+
+    with patch("aww.cli.motd.get_motd_context", return_value=["Context"]) as mock_ctx:
+        with patch("aww.cli.motd.Agent") as mock_agent_cls:
+            mock_response = MagicMock()
+            mock_response.output = "MOTD output"
+            mock_agent_cls.return_value.run_sync.return_value = mock_response
+
+            result = runner.invoke(
+                main,
+                ["motd", "--dayflow", "--plain-text"],
+                obj={"vault": mock_vault, "llm_model": mock_model},
+            )
+
+    assert result.exit_code == 0
+    assert mock_ctx.call_args.kwargs["dayflow_provider"] is not None
+
+
+def test_motd_cli_warns_when_dayflow_flag_passed_without_provider(
+    mock_vault, tmp_path, monkeypatch
+):
+    cfg = tmp_path / "aww.toml"
+    cfg.write_text(f'model = "local"\nvault_path = "{tmp_path}"\n')
+    monkeypatch.setenv("AWW_CONFIG_FILE", str(cfg))
+
+    runner = CliRunner()
+    mock_model = MagicMock()
+
+    with patch("aww.cli.motd.get_motd_context", return_value=["Context"]) as mock_ctx:
+        with patch("aww.cli.motd.Agent") as mock_agent_cls:
+            mock_response = MagicMock()
+            mock_response.output = "MOTD output"
+            mock_agent_cls.return_value.run_sync.return_value = mock_response
+
+            result = runner.invoke(
+                main,
+                ["motd", "--dayflow", "--plain-text"],
+                obj={"vault": mock_vault, "llm_model": mock_model},
+            )
+
+    assert result.exit_code == 0
+    assert "no dayflow provider is configured" in result.output
+    assert mock_ctx.call_args.kwargs["dayflow_provider"] is None

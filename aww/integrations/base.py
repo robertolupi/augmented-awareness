@@ -36,3 +36,35 @@ class CalendarProvider(Protocol):
 
 class RemindersProvider(Protocol):
     def get_reminders(self, target_date: datetime.date) -> list[ReminderItem]: ...
+
+
+@dataclass(frozen=True)
+class DayflowCard:
+    title: str
+    start: datetime.datetime
+    end: datetime.datetime
+    duration_minutes: int
+    category: str | None = None
+    summary: str | None = None
+    apps: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DayflowCategoryTotal:
+    name: str
+    minutes: int
+    share: float
+
+
+@dataclass(frozen=True)
+class DayflowWeeklySummary:
+    week_start: datetime.datetime
+    week_end: datetime.datetime
+    tracked_minutes: int
+    focus_minutes: int
+    categories: tuple[DayflowCategoryTotal, ...] = ()
+
+
+class DayflowProvider(Protocol):
+    def get_timeline(self, target_date: datetime.date) -> list[DayflowCard]: ...
+    def get_weekly(self, target_date: datetime.date) -> DayflowWeeklySummary | None: ...

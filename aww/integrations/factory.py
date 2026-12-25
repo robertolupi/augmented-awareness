@@ -2,13 +2,22 @@ from __future__ import annotations
 
 from aww.config import (
     CalendarConfig,
+    DayflowCLIConfig,
+    DayflowConfig,
     MacOSCalendarConfig,
     MacOSRemindersConfig,
     NoCalendarConfig,
+    NoDayflowConfig,
     NoRemindersConfig,
     RemindersConfig,
 )
-from aww.integrations.base import CalendarProvider, IntegrationError, RemindersProvider
+from aww.integrations.base import (
+    CalendarProvider,
+    DayflowProvider,
+    IntegrationError,
+    RemindersProvider,
+)
+from aww.integrations.dayflow import DayflowCLIProvider
 from aww.integrations.macos import MacOSCalendarProvider, MacOSRemindersProvider
 
 
@@ -26,3 +35,11 @@ def create_reminders_provider(config: RemindersConfig) -> RemindersProvider | No
     if isinstance(config, MacOSRemindersConfig):
         return MacOSRemindersProvider(config)
     raise IntegrationError(f"Unsupported reminders provider: {config.provider}")
+
+
+def create_dayflow_provider(config: DayflowConfig) -> DayflowProvider | None:
+    if isinstance(config, NoDayflowConfig):
+        return None
+    if isinstance(config, DayflowCLIConfig):
+        return DayflowCLIProvider(config)
+    raise IntegrationError(f"Unsupported dayflow provider: {config.provider}")

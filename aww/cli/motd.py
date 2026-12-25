@@ -13,11 +13,15 @@ from aww.config import Settings
 from aww.deps import ChatDeps
 from aww.integrations import (
     CalendarProvider,
+    DayflowProvider,
     IntegrationError,
     RemindersProvider,
     create_calendar_provider,
+    create_dayflow_provider,
     create_reminders_provider,
     format_calendar_events,
+    format_dayflow_timeline,
+    format_dayflow_weekly,
     format_reminders,
 )
 from aww.obsidian import Level, extract_wiki_links
@@ -62,6 +66,7 @@ def get_motd_context(
     ignored_headers: list[str] | None = None,
     calendar_provider: CalendarProvider | None = None,
     reminders_provider: RemindersProvider | None = None,
+    dayflow_provider: DayflowProvider | None = None,
     target_date: datetime.date | None = None,
 ) -> list[str]:
     """
@@ -122,6 +127,38 @@ def get_motd_context(
         else:
             if formatted := format_reminders(reminders):
                 context.append("=== TODAY'S REMINDERS ===\n" + formatted)
+    if dayflow_provider is not None:
+        try:
+            today_cards = dayflow_provider.get_timeline(today)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not fetch Dayflow timeline: {exc}", err=True)
+        else:
+            if formatted := format_dayflow_timeline(today_cards):
+                context.append("=== TODAY'S DAYFLOW ===\n" + formatted)
+        if yesterday:
+            try:
+                yesterday_cards = dayflow_provider.get_timeline(
+                    today - datetime.timedelta(days=1)
+                )
+            except IntegrationError as exc:
+                click.echo(
+                    f"Warning: could not fetch yesterday's Dayflow timeline: {exc}",
+                    err=True,
+                )
+            else:
+                if formatted := format_dayflow_timeline(yesterday_cards):
+                    context.append("=== YESTERDAY'S DAYFLOW ===\n" + formatted)
+        if weekly:
+            try:
+                weekly_summary = dayflow_provider.get_weekly(today)
+            except IntegrationError as exc:
+                click.echo(
+                    f"Warning: could not fetch Dayflow weekly summary: {exc}",
+                    err=True,
+                )
+            else:
+                if formatted := format_dayflow_weekly(weekly_summary):
+                    context.append("=== WEEKLY DAYFLOW ===\n" + formatted)
     return context
 
 
@@ -135,6 +172,7 @@ def get_motd_context(
 @click.option("-m", "--memory", is_flag=True, help="Use memory (aww-scratchpad) to generate prompt.")
 @click.option("-c", "--calendar", is_flag=True, help="Include today's calendar events.")
 @click.option("-r", "--reminders", is_flag=True, help="Include today's reminders.")
+@click.option("--dayflow", is_flag=True, help="Include Dayflow activity summaries.")
 @click.option(
     "--plain-text",
     is_flag=True,
@@ -161,6 +199,7 @@ def motd(
     memory,
     calendar,
     reminders,
+    dayflow,
     verbose,
     debug,
 ):
@@ -214,6 +253,19 @@ def motd(
                     err=True,
                 )
 
+    dayflow_provider = None
+    if dayflow:
+        try:
+            dayflow_provider = create_dayflow_provider(settings.dayflow)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not initialize dayflow provider: {exc}", err=True)
+        else:
+            if dayflow_provider is None:
+                click.echo(
+                    "Warning: --dayflow requested, but no dayflow provider is configured in aww.toml.",
+                    err=True,
+                )
+
     user_prompt = get_motd_context(
         vault,
         llm_model=llm_model,
@@ -224,6 +276,7 @@ def motd(
         ignored_headers=settings.ignored_journal_headers,
         calendar_provider=calendar_provider,
         reminders_provider=reminders_provider,
+        dayflow_provider=dayflow_provider,
     )
 
     user_prompt.append(

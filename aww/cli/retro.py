@@ -9,6 +9,8 @@ from tqdm.asyncio import tqdm
 
 from aww import retro, retro_gen
 from aww.cli import main
+from aww.config import Settings
+from aww.integrations import IntegrationError, create_dayflow_provider
 from aww.obsidian import Level
 from aww.retro import whole_month, whole_week, whole_year
 
@@ -64,6 +66,12 @@ class NoCachePolicyChoice(enum.Enum):
     default=False,
     help="Output plain text instead of markdown.",
 )
+@click.option(
+    "--dayflow",
+    is_flag=True,
+    default=False,
+    help="Include Dayflow activity summaries.",
+)
 @click.pass_context
 def retrospectives(
     ctx,
@@ -75,6 +83,7 @@ def retrospectives(
     yesterday: bool,
     output_file: str | None,
     plain_text: bool,
+    dayflow: bool = False,
 ):
     """Generate retrospective(s)."""
     vault = ctx.obj["vault"]
@@ -116,8 +125,25 @@ def retrospectives(
 
     cache_policies = get_cache_policies(final_no_cache)
 
+    settings = ctx.obj.get("settings") or Settings()
+    dayflow_provider = None
+    if dayflow:
+        try:
+            dayflow_provider = create_dayflow_provider(settings.dayflow)
+        except IntegrationError as exc:
+            click.echo(f"Warning: could not initialize dayflow provider: {exc}", err=True)
+        else:
+            if dayflow_provider is None:
+                click.echo(
+                    "Warning: --dayflow requested, but no dayflow provider is configured in aww.toml.",
+                    err=True,
+                )
+
     generator = retro_gen.RecursiveGenerator(
-        llm_model, sel, final_concurrency_limit
+        llm_model,
+        sel,
+        final_concurrency_limit,
+        dayflow_provider=dayflow_provider,
     )
     result = asyncio.run(
         generator.run(

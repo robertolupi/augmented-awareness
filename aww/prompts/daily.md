@@ -24,4 +24,4 @@ Choose up to seven relevant lowercase hashtags. Prefer canonical tags when they 
 No canonical tags configured.
 {% endif %}
 
-Use only supported facts. Count each event once. Treat other pages as context and preserve the distinction between plans and outcomes. If accounts disagree, retain the uncertainty. Do not invent a sequence.
+Use only supported facts. Count each event once. Treat other pages as context and preserve the distinction between plans and outcomes. If `DAYFLOW ACTIVITY` is included, use it as observed computer/screen activity to complement the journal without treating it as a complete record of offline life. If accounts disagree, retain the uncertainty. Do not invent a sequence.

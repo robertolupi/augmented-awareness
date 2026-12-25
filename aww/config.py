@@ -97,6 +97,25 @@ RemindersConfig = Annotated[
 ]
 
 
+class NoDayflowConfig(BaseModel):
+    provider: Literal["none"] = "none"
+
+
+class DayflowCLIConfig(BaseModel):
+    provider: Literal["cli"] = "cli"
+    cli_path: str = "dayflow"
+    exclude_categories: list[str] = Field(default_factory=list)
+    detailed: bool = False
+    include_apps: bool = False
+    timeout_seconds: float = 15.0
+
+
+DayflowConfig = Annotated[
+    Union[NoDayflowConfig, DayflowCLIConfig],
+    Field(discriminator="provider"),
+]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AWW_", case_sensitive=False, env_nested_delimiter="__"
@@ -113,6 +132,7 @@ class Settings(BaseSettings):
     rag: RagConfig = Field(default_factory=RagConfig)
     calendar: CalendarConfig = Field(default_factory=NoCalendarConfig)
     reminders: RemindersConfig = Field(default_factory=NoRemindersConfig)
+    dayflow: DayflowConfig = Field(default_factory=NoDayflowConfig)
     model: str = "local"
 
     vault_path: str = "~/data/notes"

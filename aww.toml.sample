@@ -34,6 +34,15 @@ model = "local"
 # include_notes = true
 # max_notes_length = 500
 
+# Optional Dayflow activity provider for `aww motd --dayflow` and `aww retro --dayflow`
+# [dayflow]
+# provider = "cli"              # "none" | "cli"
+# cli_path = "dayflow"          # path to the dayflow CLI binary
+# exclude_categories = ["Idle"] # categories to omit (case-insensitive)
+# detailed = false              # true = --detailed write-ups, false = --summary
+# include_apps = false          # include per-card app/domain list
+# timeout_seconds = 15.0
+
 [tags]
 # Example canonical tags (edit to your needs):
 work = "Work tasks, projects, and outcomes."

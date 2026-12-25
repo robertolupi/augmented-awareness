@@ -5,12 +5,19 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 
+import click
 import yaml
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from aww.config import Settings
+from aww.integrations import (
+    DayflowProvider,
+    IntegrationError,
+    format_dayflow_timeline,
+    format_dayflow_weekly,
+)
 from aww.obsidian import Level, Page
 from aww.prompts import get_prompt_template
 from aww.retro import CachePolicy, Node, Selection
@@ -107,6 +114,7 @@ class RecursiveGenerator:
         prompt_prefix: str = "",
         extra_vars: dict = None,
         get_target_page=None,
+        dayflow_provider: DayflowProvider | None = None,
     ):
         """
         Initialize the generator with model, selection, and other parameters.
@@ -116,6 +124,7 @@ class RecursiveGenerator:
         self.prompt_prefix = prompt_prefix
         # Default target page is the retro_page from the node
         self.get_target_page = get_target_page or (lambda node: node.retro_page)
+        self.dayflow_provider = dayflow_provider
 
         settings = Settings()
         self.ignored_journal_headers = settings.ignored_journal_headers
@@ -217,6 +226,33 @@ class RecursiveGenerator:
             if node.level == Level.daily and not self.prompt_prefix:
                 sparse = not has_daily_observations(body)
             source_content.insert(0, format_page_content(node, body))
+
+        if self.dayflow_provider is not None and node.dates:
+            if node.level == Level.daily:
+                try:
+                    cards = await asyncio.to_thread(
+                        self.dayflow_provider.get_timeline, min(node.dates)
+                    )
+                except IntegrationError as exc:
+                    click.echo(f"Warning: could not fetch Dayflow timeline: {exc}", err=True)
+                else:
+                    if formatted := format_dayflow_timeline(cards):
+                        source_content.append("=== DAYFLOW ACTIVITY ===\n" + formatted)
+                        sparse = False
+            elif node.level == Level.weekly:
+                try:
+                    weekly_summary = await asyncio.to_thread(
+                        self.dayflow_provider.get_weekly, min(node.dates)
+                    )
+                except IntegrationError as exc:
+                    click.echo(
+                        f"Warning: could not fetch Dayflow weekly summary: {exc}",
+                        err=True,
+                    )
+                else:
+                    if formatted := format_dayflow_weekly(weekly_summary):
+                        source_content.append("=== DAYFLOW WEEKLY SUMMARY ===\n" + formatted)
+
         if not source_content:
             return None
 
