@@ -530,6 +530,119 @@
 	gap: 10px;
 }
 
+/* Weekly indicator scores (0-100) line plot inside BusyView */
+
+.aww-indicators {
+	--aww-indicator-1: #257de0;
+	--aww-indicator-2: #f2a600;
+	--aww-indicator-3: #00b894;
+	--aww-indicator-4: #ec4647;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	gap: 4px;
+}
+
+.theme-dark .aww-indicators {
+	--aww-indicator-1: #338ced;
+	--aww-indicator-2: #d28e05;
+	--aww-indicator-3: #00a888;
+	--aww-indicator-4: #e5484d;
+}
+
+.aww-indicator-1 {
+	--aww-indicator-color: var(--aww-indicator-1);
+}
+
+.aww-indicator-2 {
+	--aww-indicator-color: var(--aww-indicator-2);
+}
+
+.aww-indicator-3 {
+	--aww-indicator-color: var(--aww-indicator-3);
+}
+
+.aww-indicator-4 {
+	--aww-indicator-color: var(--aww-indicator-4);
+}
+
+.aww-indicators-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 10px;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+.aww-indicators-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+}
+
+.aww-indicators-swatch {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background-color: var(--aww-indicator-color);
+}
+
+.aww-indicators-plot {
+	position: relative;
+	height: 70px;
+}
+
+.aww-indicators-plot svg {
+	display: block;
+	width: 100%;
+	height: 56px;
+	overflow: visible;
+}
+
+.aww-indicators-plot path {
+	fill: none;
+	vector-effect: non-scaling-stroke;
+}
+
+.aww-indicators-grid {
+	stroke: var(--background-modifier-border);
+	stroke-width: 1;
+}
+
+.aww-indicators-line {
+	stroke: var(--aww-indicator-color);
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+}
+
+.aww-indicators-dot {
+	stroke: var(--aww-indicator-color);
+	stroke-width: 5;
+	stroke-linecap: round;
+}
+
+/* Full-height hover/click targets, with the weekday label at the bottom */
+.aww-indicators-columns {
+	position: absolute;
+	inset: 0;
+	display: flex;
+}
+
+.aww-indicators-column {
+	flex: 1 1 0;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	font-size: 9px;
+	line-height: 1;
+	color: var(--text-faint);
+}
+
+.aww-indicators-column:hover {
+	background-color: var(--background-modifier-hover);
+}
+
 /* Journal tracking summary pane inside BusyView */
 
 .aww-tracking-section {

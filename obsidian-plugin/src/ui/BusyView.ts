@@ -9,8 +9,12 @@ import {
 import { parseJournalOrRetroPath } from "../core/paths";
 import {
 	DayTracking,
+	INDICATORS,
+	IndicatorDay,
 	TrackingSummary,
+	buildIndicatorDays,
 	buildTrackingSummary,
+	contiguousRuns,
 } from "../core/tracking";
 import { parseCanonicalTags } from "../settings";
 
@@ -21,6 +25,8 @@ const SVG_WIDTH = 240;
 const SVG_HEIGHT = 48;
 const BAR_AREA_HEIGHT = 36;
 const TICK_HOURS = [0, 6, 12, 18];
+/** The indicator plot always covers a week, whatever window is selected. */
+const INDICATOR_DAYS = 7;
 
 const WINDOW_OPTIONS: { days: number; label: string }[] = [
 	{ days: 1, label: "Last day" },
@@ -178,6 +184,13 @@ export class AwwBusyView extends ItemView {
 		}
 
 		this.bodyEl.empty();
+		this.renderIndicators(
+			buildIndicatorDays(this.app, {
+				endDate,
+				days: INDICATOR_DAYS,
+				journalDir: this.plugin.settings.journalDir,
+			})
+		);
 		const busySection = this.bodyEl.createDiv({ cls: "aww-busy-section" });
 		if (
 			report.total.durationMin === 0 &&
@@ -225,6 +238,87 @@ export class AwwBusyView extends ItemView {
 			canonicalTags,
 		});
 		this.renderTrackingSection(summary);
+	}
+
+	/** Small line plot of the daily 0-100 scores; hidden when none exist. */
+	private renderIndicators(days: IndicatorDay[]): void {
+		if (days.every((d) => d.values.every((v) => v === null))) {
+			return;
+		}
+		const section = this.bodyEl.createDiv({ cls: "aww-indicators" });
+
+		// Legend, with the most recent recorded value of each score
+		const legend = section.createDiv({ cls: "aww-indicators-legend" });
+		INDICATORS.forEach(({ label }, s) => {
+			const latest = [...days].reverse().find((d) => d.values[s] !== null);
+			const item = legend.createSpan({
+				cls: "aww-indicators-legend-item",
+				attr: {
+					title: latest
+						? `${label}, latest: ${latest.date.format("ddd D MMM")}`
+						: `${label}: not recorded in these ${days.length} days`,
+				},
+			});
+			item.createSpan({
+				cls: `aww-indicators-swatch aww-indicator-${s + 1}`,
+			});
+			item.appendText(`${label} ${latest?.values[s] ?? "–"}`);
+		});
+
+		// Stretched to the pane width: non-scaling strokes keep lines and dots
+		// undistorted, and the day columns below share the same x positions.
+		const plot = section.createDiv({ cls: "aww-indicators-plot" });
+		const svg = document.createElementNS(SVG_NS, "svg");
+		svg.setAttribute("viewBox", `0 0 ${days.length} 100`);
+		svg.setAttribute("preserveAspectRatio", "none");
+		svg.setAttribute("aria-hidden", "true");
+		plot.appendChild(svg);
+
+		const addPath = (d: string, cls: string) => {
+			const path = document.createElementNS(SVG_NS, "path");
+			path.setAttribute("d", d);
+			path.setAttribute("class", cls);
+			svg.appendChild(path);
+		};
+		for (const y of [0, 50, 100]) {
+			addPath(`M0 ${y}H${days.length}`, "aww-indicators-grid");
+		}
+		INDICATORS.forEach((_, s) => {
+			const color = `aww-indicator-${s + 1}`;
+			for (const run of contiguousRuns(days.map((d) => d.values[s]))) {
+				const points = run.map(({ index, value }) => {
+					const y = 100 - Math.max(0, Math.min(100, value));
+					return `${index + 0.5} ${y}`;
+				});
+				addPath(`M${points.join("L")}`, `aww-indicators-line ${color}`);
+				// Zero-length round-capped strokes draw as dots
+				addPath(
+					points.map((p) => `M${p}h0`).join(""),
+					`aww-indicators-dot ${color}`
+				);
+			}
+		});
+
+		const columns = plot.createDiv({ cls: "aww-indicators-columns" });
+		for (const day of days) {
+			const scores = INDICATORS.map(
+				({ label }, s) => `${label}: ${day.values[s] ?? "–"}`
+			);
+			const column = columns.createDiv({
+				cls: "aww-indicators-column",
+				text: day.date.format("dd"),
+				attr: {
+					title: [day.date.format("ddd D MMM"), ...scores].join("\n"),
+				},
+			});
+			const path = day.path;
+			if (path !== null) {
+				column.addClass("aww-tracking-clickable");
+				column.addEventListener("click", () => {
+					void this.app.workspace.openLinkText(path, "", false);
+				});
+			}
+		}
 	}
 
 	private renderRow(

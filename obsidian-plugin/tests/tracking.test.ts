@@ -1,13 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { TFile, moment } from "obsidian";
 import {
+	buildIndicatorDays,
 	buildTrackingSummary,
 	collectInterestingTags,
+	contiguousRuns,
 	extractFileTags,
 	filterInterestingTags,
 	normalizeStringList,
 	normalizeTag,
-	parseStress,
+	parseNumber,
 	summarizeDays,
 } from "../src/core/tracking";
 
@@ -32,12 +34,12 @@ describe("tracking helpers", () => {
 		expect(normalizeStringList(["run", " ", 42, null])).toEqual(["run", "42"]);
 	});
 
-	it("parses numeric and string stress values", () => {
-		expect(parseStress(5)).toBe(5);
-		expect(parseStress("7")).toBe(7);
-		expect(parseStress("")).toBeNull();
-		expect(parseStress("high")).toBeNull();
-		expect(parseStress(undefined)).toBeNull();
+	it("parses numeric and string values", () => {
+		expect(parseNumber(5)).toBe(5);
+		expect(parseNumber("7")).toBe(7);
+		expect(parseNumber("")).toBeNull();
+		expect(parseNumber("high")).toBeNull();
+		expect(parseNumber(undefined)).toBeNull();
 	});
 
 	it("extracts and deduplicates inline and frontmatter tags", () => {
@@ -189,5 +191,51 @@ describe("buildTrackingSummary", () => {
 			},
 		]);
 		expect(summary.avgStress).toBeNull();
+	});
+});
+
+describe("indicators", () => {
+	it("keeps every day in the window, with null for missing notes and scores", () => {
+		const path = "journal/2026/10/2026-10-02.md";
+		const file = createMockFile(path, "2026-10-02");
+		const app: any = {
+			vault: {
+				getAbstractFileByPath: (p: string) => (p === path ? file : null),
+			},
+			metadataCache: {
+				getFileCache: () => ({
+					frontmatter: {
+						sleep_score: 0,
+						vitals_score: "92",
+						relax_score: 88,
+						activity_score: null,
+					},
+				}),
+			},
+		};
+		const days = buildIndicatorDays(app, {
+			endDate: moment("2026-10-03", "YYYY-MM-DD"),
+			days: 3,
+			journalDir: "journal",
+		});
+		expect(days.map((d) => d.date.format("YYYY-MM-DD"))).toEqual([
+			"2026-10-01",
+			"2026-10-02",
+			"2026-10-03",
+		]);
+		expect(days.map((d) => d.path)).toEqual([null, path, null]);
+		expect(days[0].values).toEqual([null, null, null, null]);
+		expect(days[1].values).toEqual([0, 92, 88, null]);
+	});
+
+	it("breaks a series at gaps", () => {
+		expect(contiguousRuns([null, 1, 0, null, 3])).toEqual([
+			[
+				{ index: 1, value: 1 },
+				{ index: 2, value: 0 },
+			],
+			[{ index: 4, value: 3 }],
+		]);
+		expect(contiguousRuns([null, null])).toEqual([]);
 	});
 });

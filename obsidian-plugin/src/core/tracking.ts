@@ -99,8 +99,8 @@ export function normalizeStringList(raw: unknown): string[] {
 	return s ? [s] : [];
 }
 
-/** Parse a frontmatter stress value into a finite number, or null. */
-export function parseStress(raw: unknown): number | null {
+/** Parse a frontmatter numeric value into a finite number, or null. */
+export function parseNumber(raw: unknown): number | null {
 	if (typeof raw === "number" && Number.isFinite(raw)) {
 		return raw;
 	}
@@ -254,7 +254,7 @@ export function buildTrackingSummary(
 		const cache = app.metadataCache.getFileCache(file);
 		const fm = cache?.frontmatter;
 
-		const stress = parseStress(fm?.stress);
+		const stress = parseNumber(fm?.stress);
 		const moods = normalizeStringList(fm?.mood);
 		const activities: Record<string, string[]> = {};
 		for (const key of activityKeys) {
@@ -278,4 +278,69 @@ export function buildTrackingSummary(
 	}
 
 	return summarizeDays(days);
+}
+
+/** Daily 0-100 scores plotted in the time tracking view, in display order. */
+export const INDICATORS = [
+	{ key: "sleep_score", label: "Sleep" },
+	{ key: "vitals_score", label: "Vitals" },
+	{ key: "relax_score", label: "Relax" },
+	{ key: "activity_score", label: "Activity" },
+] as const;
+
+export interface IndicatorDay {
+	date: moment.Moment;
+	/** Path of the daily note, or null when there is no note for the day. */
+	path: string | null;
+	/** One entry per INDICATORS item; null when not recorded. */
+	values: (number | null)[];
+}
+
+/**
+ * Read the indicator scores for [endDate - (days - 1), endDate]. Unlike
+ * buildTrackingSummary, days without a note are kept so the time axis is even.
+ */
+export function buildIndicatorDays(
+	app: App,
+	opts: { endDate: moment.Moment; days: number; journalDir: string }
+): IndicatorDay[] {
+	const out: IndicatorDay[] = [];
+	for (let i = opts.days - 1; i >= 0; i--) {
+		const date = opts.endDate.clone().subtract(i, "days");
+		const file = app.vault.getAbstractFileByPath(
+			normalizePath(
+				dailyJournalPath(date.format("YYYY-MM-DD"), opts.journalDir)
+			)
+		);
+		const fm =
+			file instanceof TFile
+				? app.metadataCache.getFileCache(file)?.frontmatter
+				: undefined;
+		out.push({
+			date,
+			path: file instanceof TFile ? file.path : null,
+			values: INDICATORS.map(({ key }) => parseNumber(fm?.[key])),
+		});
+	}
+	return out;
+}
+
+/** Split a series into runs of consecutive recorded values, breaking at gaps. */
+export function contiguousRuns(
+	values: (number | null)[]
+): { index: number; value: number }[][] {
+	const runs: { index: number; value: number }[][] = [];
+	let open = false;
+	values.forEach((value, index) => {
+		if (value === null) {
+			open = false;
+			return;
+		}
+		if (!open) {
+			runs.push([]);
+			open = true;
+		}
+		runs[runs.length - 1].push({ index, value });
+	});
+	return runs;
 }
