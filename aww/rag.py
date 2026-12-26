@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from lancedb.pydantic import LanceModel, Vector
 from lancedb import DBConnection
+from lancedb.index import BTree, FTS, HnswSq
 from lancedb.embeddings import (
     get_registry,
     EmbeddingFunctionConfig,
@@ -194,14 +195,14 @@ class Index:
         if self.tbl is None:
             raise ValueError("Table not created or opened yet.")
         print("Creating FTS index...")
-        self.tbl.create_fts_index("text", replace=replace)
+        self.tbl.create_index("text", config=FTS(), replace=replace)
 
     def create_scalar_index(self, replace: bool = False):
         """Creates a scalar index on mtime_ns."""
         if self.tbl is None:
             raise ValueError("Table not created or opened yet.")
         print("Creating scalar index on mtime_ns...")
-        self.tbl.create_scalar_index("mtime_ns", replace=replace)
+        self.tbl.create_index("mtime_ns", config=BTree(), replace=replace)
 
     def create_vector_index(self, replace: bool = False):
         """Creates the vector index."""
@@ -209,9 +210,8 @@ class Index:
             raise ValueError("Table not created or opened yet.")
         print("Creating RAG index...")
         self.tbl.create_index(
-            metric="cosine",
-            vector_column_name="vector",
-            index_type="IVF_HNSW_SQ",
+            "vector",
+            config=HnswSq(distance_type="cosine"),
             replace=replace,
         )
 

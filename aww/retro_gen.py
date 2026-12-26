@@ -290,19 +290,17 @@ class RecursiveGenerator:
             else:
                 result = await agent.run(user_prompt=source_content)
 
-        usage = result.usage() if callable(getattr(result, "usage", None)) else result.usage
-        request_tokens = getattr(usage, "request_tokens", getattr(usage, "input_tokens", 0))
-        response_tokens = getattr(usage, "response_tokens", getattr(usage, "output_tokens", 0))
+        usage = result.usage
         frontmatter = dict(
             sys_prompt_hash=md5(sys_prompt),
             model_name=model_name,
             ctime=datetime.now().isoformat(),
             user_prompt_hash=md5("\n".join(source_content)),
-            request_tokens=request_tokens,
-            response_tokens=response_tokens,
-            total_tokens=getattr(usage, "total_tokens", 0),
-            details=getattr(usage, "details", {}),
-            requests=getattr(usage, "requests", 1),
+            request_tokens=usage.input_tokens,
+            response_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens,
+            details=usage.details,
+            requests=usage.requests,
         )
 
         if deps is not None:
