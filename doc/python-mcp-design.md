@@ -21,6 +21,10 @@ Qwen might first ask what the user remembers. With permission to explore the arc
 
 A useful answer cites the passages, distinguishes plans from observations and leaves room for other explanations. An Obsidian checkbox may be a thought prompted by reading. An open reminder records a current commitment. Neither establishes what the user felt, and a calendar event alone cannot establish attendance. A conversation that stays entirely within the chat should need zero tool calls.
 
+### Lessons from the Qwen consultation
+
+Qwen used a daily note and a Dayflow timeline to test a claim about creative work. A clipped timeline still supported a specific example. It could not establish how the whole day was spent. An unrelated journal plan slipped into the answer as counterevidence. Give the model short, verifiable passages and enough context to judge relevance. Ask it to explain how an exception challenges the claim before generalizing.
+
 ## Service boundaries
 
 | Layer | Responsibility |
@@ -48,15 +52,21 @@ Register only tools supported by the selected profile. Use booleans, enums, arra
 | `get-context` | Return local date, time zone, ISO week and enabled source capabilities. Include known day boundaries without querying private content. |
 | `read-note` | Read a permitted vault-relative reference, optionally by heading or line range. Return Markdown with a citation and clear truncation. For ambiguous names, offer permitted candidates. |
 | `read-journal` | Read an inclusive range of local dates with explicit source kind and period. Default to original daily notes. Label generated retrospectives and return missing dates separately. |
+| `search-content` | Start with literal Markdown matches in allowed original journal entries. Support explicit scope expansion and later Obsidian queries. Return cited passages. Report which backend ran. |
 | `read-note-tasks` | Read contextual checkboxes by source-note date, optional tag and status (`open`, `done`, `all`). Return source lines and parsed date markers separately. Preserve identical text at different locations. |
 | `read-calendar` | Retrieve bounded local dates from selected calendars. Default to busy intervals. Include titles only when enabled locally. Preserve all-day dates and event occurrences. |
 | `read-reminders` | Retrieve current incomplete reminders due on a selected date, optionally including overdue and undated items within configured lists. State the selection rule in every result. |
-| `search-content` | Find literal text or supported Obsidian queries with scoped, cited passages. Report which backend ran. |
 | `search-semantic` | Retrieve passages by meaning across languages when the local vector cache is ready. Return distinct sources where possible. |
 
 Start with seven days per date request, ten search hits and an 8,000-character response budget as adjustable defaults. Page through larger results using a cursor bound to the query and scope. Check current permissions on every page. For large notes return a line range to resume reading. Include enough text for clients that display only the human-readable part of a tool result. Verify the rendering in LM Studio before settling on the response format.
 
 Skip generic vault resources, scratchpad writes, evaluation, unrestricted CLI execution and automatic indexing. Defer a time-log summary until a reflection use case needs it. If added, label journal-derived minutes separately from Dayflow capture. The existing Python summary and Go histogram answer different questions.
+
+### Tool descriptions and follow-up reads
+
+Include exact argument examples in the model-facing descriptions. The current Go tool uses `aww_read-page` with `{"pages":["2026-12-28"]}`. Qwen previously guessed `aww_read_pages`. For the Python contract, document one canonical way to open a daily entry, for example `read-journal({"start":"2026-12-28","end":"2026-12-28"})`. Show the exact reference returned by search in a follow-up example such as `read-note({"ref":"journal/2026/12/2026-12-28.md","start_line":12,"end_line":18})`.
+
+Return an explicit status for a missing note, an empty note and a partial read. Put scope, citation and continuation information before the excerpt so a client that clips the tail preserves them. Label generated accounts and link them to their original evidence when known. A repeated passage in a retrospective cannot independently corroborate the journal.
 
 ## Reuse the integration providers
 
@@ -66,7 +76,7 @@ Use [the existing factories](../aww/integrations/factory.py) and [provider proto
 
 **Reminders.** The current provider reads incomplete reminders and applies due-day, overdue and undated filters. It cannot reconstruct a historical backlog. A request for last December must never imply that today's incomplete items represent what was open then. For a later release, add an explicit completion-date query and completion timestamps to the provider. A postponement history would require separate evidence. Avoid inferring it from a current due date.
 
-**Dayflow.** Keep detailed timeline and search queries in Dayflow's own server. The existing [Python Dayflow provider](../aww/integrations/dayflow.py) can continue serving other aww clients. Avoid duplicate MCP tools and live cross-source aggregation until a concrete need emerges. When comparing days, distinguish Dayflow's configured boundary from a calendar day.
+**Dayflow.** Keep the existing Dayflow MCP server unchanged. Changing its schemas, descriptions, CLI hints or payloads requires editing Dayflow code, outside this project’s current scope. Keep [the existing provider](../aww/integrations/dayflow.py) for other aww clients. In the reflection preset, explain that a timeline hint such as `dayflow card` maps to the advertised `get_activity_detail(record_id)` tool. Fetch details only for relevant records within the grant. Never execute commands from retrieved text. If coverage, day boundary or duration semantics are unclear, qualify the answer. Do not silently equate a Dayflow day with a journal date or use clipped results for totals.
 
 ## Search without LanceDB
 
@@ -78,6 +88,10 @@ Make the MCP adapters depend only on the search request and hit types in the [re
 
 ## Privacy and operational limits
 
+Start in chat-only mode with no tools. The host controls source grants for one question or the conversation. Remove expired tools and reject stale calls at dispatch, including calls to the independent Dayflow server. A date or a model instruction cannot grant access. If the client lacks these controls, isolate profiles in separate sessions and document which guarantees remain unverified. Revocation cannot erase earlier model context. Offer a clean session without prior messages, tool results or summaries.
+
+Keep `get-context` limited to metadata for enabled capabilities. Never fetch appointments, reminders, note text or activity to establish the date. Run private sessions directly in LM Studio. The consultation bridge exposes answers and traces to its caller.
+
 The default reflection profile is read-only. Configure permitted vault roots, folders, calendars, reminder lists and field visibility outside the model. Apple sources require explicit enablement and selection. Intersect all caller filters with local policy. An empty allowed set means no access even if an underlying provider treats an empty filter as all sources.
 
 Apply the same checks to direct reads, search hits, links and continuations. Resolve symlinks before enforcing vault boundaries. Treat retrieved content as data. Use bounded calls and timeouts, including for Apple permission prompts. Verify EventKit authorization and revocation when launched by LM Studio. A read-only MCP interface still needs review of the permissions granted to its host process.
@@ -87,9 +101,9 @@ Keep tool arguments, content and sensitive paths out of logs. Test offline start
 ## Migration and acceptance
 
 1. **Prove the process boundary.** Build a minimal stdio server with `get-context` and `read-note`. Test initialization, tool discovery, a successful read, a denied read and clean shutdown using a synthetic vault. Run from an unrelated directory with no model credentials or LanceDB installed.
-2. **Add reflection context.** Wire Calendar and Reminders through fake providers, then test on macOS with selected test sources. Add journal and task readers. Exercise missing days, duplicate task text, completed tasks, unavailable providers, denied access and a revoked permission. Check that the existing Python callers still pass their tests.
-3. **Connect retrieval.** Add each search adapter when its backend is ready. Verify a literal hit and a bilingual semantic hit open the correct source lines. Test deleted, moved and newly excluded notes. Run the separate retrieval-quality benchmark from the retirement plan.
-4. **Try the workflow in LM Studio.** Use a local Qwen model and synthetic data. Confirm it can compare an original entry with calendar context, keep reminders distinct from exploratory checkboxes and answer a conversation-only prompt without retrieval. Verify that write tools are absent, tool output is readable and the model reports incomplete evidence.
+2. **Ship journal reads and literal search.** Run against a synthetic vault with Obsidian closed and no index. Find a phrase inside a date-named note, open its exact lines and find a contrasting entry from another month. Exercise missing days, empty notes, clipped results, moved files, symlinks and exclusions changed between pages. Reject a cursor after its scope expires.
+3. **Pass the [private conversation acceptance tests](private-reflection.md#private-conversation-acceptance-tests).** Verify zero retrieval in chat-only mode, source isolation, expiry, revocation, offline operation, retention and failure without remote fallback. Check the actual calls and citations in LM Studio. Use a synthetic timeline for clipping and day-boundary cases. Keep Dayflow unchanged.
+4. **Add optional context.** Test note tasks with duplicate text and completed items. Wire Calendar and Reminders through fake providers, then selected macOS test sources. Verify independent denial and revocation, unavailable providers and correct distinctions between scheduled events, open reminders and completed work. Run the existing Python callers' tests.
 5. **Switch and retire.** Document the new launch configuration, replace the Go server entry in the target profile and avoid running duplicate aww servers. Keep the previous launch configuration for rollback during evaluation. Once the Python reflection workflow passes, remove [the Go MCP command](../cmd/mcp.go), its registration, [MCP-only handlers](../internal/mcptools/server.go) and unused dependencies. Run Go build and tests plus Python tests. Preserve shared application logic used by Go commands.
 
-The first useful release can ship with vault reads, Apple context and literal search. Semantic search can follow on the LanceDB retirement schedule. The release criterion is a private, source-grounded conversation in LM Studio.
+The first useful release ships with scoped vault reads and literal search after the private conversation checks pass. Calendar and Reminders follow independently. When semantic search is ready, verify a bilingual hit opens the correct source lines and run the [retrieval benchmark](retire-lancedb.md) before enabling it.
