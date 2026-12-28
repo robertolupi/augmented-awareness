@@ -58,24 +58,31 @@ class NoteReader:
             path.is_relative_to(folder) for folder in self.allowed
         )
 
-    def candidates(self, name: str) -> list[str]:
-        matches = []
+    def markdown_files(self, scope: Path = Path("."), on_error=None):
+        """Prune inaccessible trees before listing notes, even for basename lookups."""
         if not self.allowed or self.excluded_path(Path(".")):
-            return matches
-        for directory, folders, files in self.root.walk():
+            return
+        for directory, folders, files in self.root.walk(on_error=on_error):
             parent = directory.relative_to(self.root)
             for folder in folders.copy():
                 child = parent / folder
-                if not self.permitted(child) and (
-                    self.excluded_path(child)
-                    or not any(root.is_relative_to(child) for root in self.allowed)
+                if self.excluded_path(child) or not (
+                    child.is_relative_to(scope) or scope.is_relative_to(child)
+                ) or not (
+                    self.permitted(child) or any(root.is_relative_to(child) for root in self.allowed)
                 ):
                     folders.remove(folder)
-            if name in files and self.permitted(parent / name):
-                path = directory / name
-                if not path.is_symlink() and path.is_file():
-                    matches.append((parent / name).as_posix())
-        return sorted(matches)
+            for name in files:
+                path = parent / name
+                if name.endswith(".md") and path.is_relative_to(scope) and self.permitted(path):
+                    yield path
+
+    def candidates(self, name: str) -> list[str]:
+        return sorted(
+            path.as_posix() for path in self.markdown_files()
+            if path.name == name and not (self.root / path).is_symlink()
+            and (self.root / path).is_file()
+        )
 
     def load(self, path: Path) -> list[str]:
         # Pin every directory while opening its child. Exact spelling also prevents
@@ -97,7 +104,7 @@ class NoteReader:
 
     def read(
         self, ref: str, heading: str | None = None, start_line: int = 1,
-        end_line: int | None = None, start_offset: int = 0,
+        end_line: int | None = None, start_offset: int = 0, *, limit: int | None = None,
     ) -> dict:
         if start_offset < 0 or start_line < 1 or (end_line is not None and end_line < start_line):
             return {"status": "invalid_range"}
@@ -149,7 +156,7 @@ class NoteReader:
 
         last = first
         chunks = []
-        remaining = self.limit
+        remaining = min(limit, self.limit) if limit is not None else self.limit
         offset = start_offset
         while last < stop and remaining:
             line = lines[last]

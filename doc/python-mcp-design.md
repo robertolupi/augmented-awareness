@@ -1,8 +1,8 @@
 # A Python MCP server for Augmented Awareness
 
-**Status** — Milestone 1 implemented. The stdio server exposes `get-context` and `read-note`. Later tools and the LM Studio privacy checks remain proposed.
+**Status** — Milestones 1 and 2 implemented. The stdio server exposes `get-context`, `read-note`, `read-journal` and literal `search-content`. The LM Studio privacy checks remain pending.
 
-## Run the first milestone
+## Run the stdio server
 
 Run `uv sync` from the repository root. To try the bundled book, save this as a separate TOML file in the repository root. The server resolves relative vault paths against that file. It requires an explicit profile and never falls back to the personal vault.
 
@@ -13,6 +13,8 @@ vault_path = "demo_vault/demo_vault"
 allowed_folders = ["journal"]
 excluded_folders = []
 max_chars = 8000
+max_days = 7
+max_hits = 10
 ```
 
 Launch from a stdio client with the absolute path to `.venv/bin/aww-mcp` and arguments `["--config", "/absolute/path/to/profile.toml", "--profile", "reflection"]`. The client owns stdin and stdout. Restart the process to pick up policy changes. Folder paths are vault-relative. An empty allowlist denies all notes, `"."` allows the entire vault, and exclusions take precedence. Symlinked notes and directories are unavailable.
@@ -20,7 +22,17 @@ Launch from a stdio client with the absolute path to `.venv/bin/aww-mcp` and arg
 1. Call `get-context` with `{}` to check the local date, time zone, ISO week and enabled capabilities.
 2. Call `read-note` with `{"ref":"journal/2024/12/2024-12-24.md","start_line":1,"end_line":3}`. Line numbers are inclusive. For a section, replace the range with `heading` and the title without the leading hashes. The first matching Markdown ATX heading includes its subsections.
 3. For a partial result, pass the `next` object back to `read-note` verbatim. It includes a zero-based character offset for long lines. The Markdown budget is 1–8,000 characters per call. A bare name can return multiple permitted candidates. Use the full reference to disambiguate.
-4. Try `{"ref":"templates/daily.md"}` and expect `denied`. Run `uv run pytest -q tests/test_mcp_server.py` for the synthetic vault and stdio handshake tests.
+4. Call `read-journal` with `{"start":"2024-12-23","end":"2024-12-24"}`. Inspect `entries` and `missing_dates` separately. Empty files have status `empty`. Denied and unreadable files are never counted as missing.
+5. Call `search-content` with `{"query":"ambassador","start":"2024-12-24","end":"2024-12-24"}`. Pass a hit's `ref`, `start_line` and `end_line` to `read-note` to verify the passage. For a long line include `start_offset` to start at the excerpt.
+6. Try `read-note` with `{"ref":"templates/daily.md"}` and expect `denied`. Run `uv run pytest -q tests/test_mcp_server.py tests/test_mcp_retrieval.py` for synthetic access tests and real stdio calls against both vaults.
+
+### Journal and search contract
+
+Both tools use inclusive ISO dates and resolve `journal_dir` and `retrospectives_dir` relative to the vault (defaults `journal` and `retrospectives`). The profile still has to permit each folder. The sample grants only journal access.
+
+- **Journal.** Supply both dates. Choose `source` from `journal` (default) or `retrospective` (generated). Choose `period` from `daily` (default), `weekly`, `monthly` or `yearly`. Read each intersecting period once, using its first requested day as the date. Weekly references use the ISO week year. The server reads canonical filenames and skips numbered variants.
+- **Search.** The `literal` backend scans Markdown locally, with no index or Obsidian process. It treats punctuation literally and matches case-insensitively within one line. Each matching line contributes one hit, ordered by reference and line. Default `scope` is `journal` (original daily entries only). Explicit `retrospectives` and `vault` scopes include generated accounts and all permitted Markdown respectively. Optional `start` and `end` filters omit files without a daily date. Set `limit` to lower the profile's hit cap. A clipped excerpt is marked on the hit. Check `unavailable_count` before concluding there were no matches.
+- **Pagination.** Repeat the original arguments with the returned `cursor` while the page is truncated. Each page shares its character budget across Markdown bodies or excerpts. On `stale`, restart the query. Permissions are checked on each call. Search validates the scoped file list and revisions, while journal continuation checks the next entry. This is a live read, so edits can change later results.
 
 ## Decision
 
