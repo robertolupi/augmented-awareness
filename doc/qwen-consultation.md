@@ -1,6 +1,41 @@
 # Model consultation over MCP for aww development
+**Status** — MVP implemented. Later iterations are proposals.
 
-**Status** — Proposed. Build the MVP first. Each later iteration addresses a specific limitation and can wait until it matters.
+### Running from Codex
+
+Run `uv sync` from the repository root. Add one table per trusted stdio server
+to your local `aww.toml`. Adjust the executable and vault paths for your machine.
+
+```toml
+[consult_servers.dayflow]
+command = "/Applications/Dayflow.app/Contents/Helpers/dayflow"
+args = ["mcp"]
+
+[consult_servers.aww]
+command = "/Users/rlupi/src/augmented-awareness/journal"
+args = ["mcp", "--vault", "/Users/rlupi/data/notes"]
+```
+
+Launch `.venv/bin/aww-consult-mcp` from the repository root. The project Codex
+configuration selects `qwen`. Other clients default to `local` unless you set
+`consult_model` at the top of `aww.toml`. Restart after configuration changes.
+Only tools marked `readOnlyHint=true` are exposed. The table name prefixes
+each tool, for example `dayflow_get_daily`. Trust the servers you configure
+because they supply their own annotations. Answers and trace excerpts can
+contain private information visible to the calling assistant.
+
+For the synthetic acceptance test, set `AWW_CONSULT_COMMAND` to
+`[".venv/bin/python", "tests/consult_fixture.py", "--omit"]`. This replaces
+all configured servers for that process. Remove `--omit` and restart to
+restore the Science entry. Unset the variable to resume normal use.
+
+Each attempt gets a number, including failures. Inspect the latest attempt
+with `inspect_trace()`. A failed attempt leaves the previous successful
+history available unless the request cleared it with `fresh=true`.
+Each run allows 120 seconds, ten model requests and eight tool calls.
+Tool output is limited to 12,000 characters for the model and 2,000 for
+trace excerpts. The server marks clipped text with `[truncated]`.
+
 
 ## MVP — Ask a model, inspect its calls, ask again
 

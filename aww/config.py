@@ -116,6 +116,12 @@ DayflowConfig = Annotated[
 ]
 
 
+class ConsultServer(BaseModel):
+    command: str = Field(min_length=1)
+    args: list[str] = Field(default_factory=list)
+
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AWW_", case_sensitive=False, env_nested_delimiter="__"
@@ -134,6 +140,9 @@ class Settings(BaseSettings):
     reminders: RemindersConfig = Field(default_factory=NoRemindersConfig)
     dayflow: DayflowConfig = Field(default_factory=NoDayflowConfig)
     model: str = "local"
+    consult_model: str = "local"
+    consult_command: list[str] = Field(default_factory=list)
+    consult_servers: dict[str, ConsultServer] = Field(default_factory=dict)
 
     vault_path: str = "~/data/notes"
     data_path: str = "~/data/aww"

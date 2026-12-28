@@ -17,3 +17,4 @@ obsidian-plugin/main.js
 
 # Local agent notes (contains machine-specific paths)
 AGENTS.md
+*.egg-info/

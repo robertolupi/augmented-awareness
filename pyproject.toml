@@ -30,6 +30,7 @@ dependencies = [
 
 [project.scripts]
 aww = "aww.cli:main"
+aww-consult-mcp = "aww.consult:main"
 
 [project.optional-dependencies]
 dev = [
@@ -44,3 +45,13 @@ filterwarnings = [
     "ignore:You should use `LoggerProvider` instead\\.:DeprecationWarning",
     "ignore:You should use `ProxyLoggerProvider` instead\\.:DeprecationWarning",
 ]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["aww", "aww.*"]
+
+[tool.setuptools.package-data]
+aww = ["prompts/*.md"]
