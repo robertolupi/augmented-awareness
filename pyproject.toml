@@ -9,6 +9,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "lancedb>=0.42.1",
     "matplotlib>=3.10.3",
+    "mcp>=2.4.1,<3",
     "opentelemetry-api>=1.44.0",
     "opentelemetry-sdk>=1.44.0",
     "pyarrow>=21.0.0",
@@ -31,6 +32,7 @@ dependencies = [
 [project.scripts]
 aww = "aww.cli:main"
 aww-consult-mcp = "aww.consult:main"
+aww-mcp = "aww.mcp_server:main"
 
 [project.optional-dependencies]
 dev = [

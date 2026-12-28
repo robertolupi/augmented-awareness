@@ -1,6 +1,26 @@
 # A Python MCP server for Augmented Awareness
 
-**Status** — Proposed. This document guides a future coding session. The Python server, tool names and example commands below are design choices.
+**Status** — Milestone 1 implemented. The stdio server exposes `get-context` and `read-note`. Later tools and the LM Studio privacy checks remain proposed.
+
+## Run the first milestone
+
+Run `uv sync` from the repository root. To try the bundled book, save this as a separate TOML file in the repository root. The server resolves relative vault paths against that file. It requires an explicit profile and never falls back to the personal vault.
+
+```toml
+vault_path = "demo_vault/demo_vault"
+
+[mcp.profiles.reflection]
+allowed_folders = ["journal"]
+excluded_folders = []
+max_chars = 8000
+```
+
+Launch from a stdio client with the absolute path to `.venv/bin/aww-mcp` and arguments `["--config", "/absolute/path/to/profile.toml", "--profile", "reflection"]`. The client owns stdin and stdout. Restart the process to pick up policy changes. Folder paths are vault-relative. An empty allowlist denies all notes, `"."` allows the entire vault, and exclusions take precedence. Symlinked notes and directories are unavailable.
+
+1. Call `get-context` with `{}` to check the local date, time zone, ISO week and enabled capabilities.
+2. Call `read-note` with `{"ref":"journal/2024/12/2024-12-24.md","start_line":1,"end_line":3}`. Line numbers are inclusive. For a section, replace the range with `heading` and the title without the leading hashes. The first matching Markdown ATX heading includes its subsections.
+3. For a partial result, pass the `next` object back to `read-note` verbatim. It includes a zero-based character offset for long lines. The Markdown budget is 1–8,000 characters per call. A bare name can return multiple permitted candidates. Use the full reference to disambiguate.
+4. Try `{"ref":"templates/daily.md"}` and expect `denied`. Run `uv run pytest -q tests/test_mcp_server.py` for the synthetic vault and stdio handshake tests.
 
 ## Decision
 
