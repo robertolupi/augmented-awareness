@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastmcp.client.transports import StdioTransport
 from mcp.server.mcpserver import MCPServer
-from pydantic_ai import Agent, UsageLimits
+from pydantic_ai import Agent, UsageLimitExceeded, UsageLimits
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent
 
@@ -36,9 +36,10 @@ def read_only(ctx, tool):
 
 
 class Consultation:
-    def __init__(self, agent, timeout=120):
+    def __init__(self, agent, timeout=120, *, limits=None):
         self.agent = agent
         self.timeout = timeout
+        self.limits = limits or UsageLimits(request_limit=10, tool_calls_limit=8)
         self.history = []
         self.turns = []
         self.lock = asyncio.Lock()
@@ -75,10 +76,12 @@ class Consultation:
                         question,
                         message_history=self.history.copy(),
                         event_stream_handler=capture,
-                        usage_limits=UsageLimits(request_limit=10, tool_calls_limit=8),
+                        usage_limits=self.limits,
                     )
                 self.history = result.all_messages()
                 turn["answer"] = excerpt(result.output, 12000)
+            except UsageLimitExceeded as exc:
+                turn["error"] = f"UsageLimitExceeded: {exc}"
             except Exception as exc:
                 turn["error"] = type(exc).__name__ + " during consultation"
             return {**turn, "calls": [call["name"] for call in calls]}
@@ -118,7 +121,13 @@ def main():
         instructions="Use the available tools for factual questions. Preserve distinct items and report missing evidence.",
         toolsets=consultation_toolsets(settings),
     )
-    session = Consultation(agent)
+    session = Consultation(
+        agent,
+        limits=UsageLimits(
+            request_limit=settings.consult_request_limit,
+            tool_calls_limit=settings.consult_tool_calls_limit,
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(server):

@@ -2,7 +2,7 @@ import asyncio
 import sys
 
 from fastmcp.client.transports import StdioTransport
-from pydantic_ai import Agent
+from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
@@ -96,5 +96,25 @@ args = ["{fixture}"]
         async with agent:
             result = await Consultation(agent).ask("list tools")
             assert result.get("answer") == "ok", result
+
+    asyncio.run(run())
+
+
+def test_trace_identifies_usage_limit():
+    async def respond(messages, info):
+        yield {0: DeltaToolCall("lookup", "{}")}
+
+    async def run():
+        agent = Agent(FunctionModel(stream_function=respond))
+
+        @agent.tool_plain
+        def lookup() -> str:
+            return "ok"
+
+        for name in ("request_limit", "tool_calls_limit"):
+            session = Consultation(agent, limits=UsageLimits(**{name: 1}))
+            await session.ask("look up")
+            trace = await session.inspect_trace()
+            assert f"{name} of 1" in trace["error"]
 
     asyncio.run(run())

@@ -141,6 +141,8 @@ class Settings(BaseSettings):
     dayflow: DayflowConfig = Field(default_factory=NoDayflowConfig)
     model: str = "local"
     consult_model: str = "local"
+    consult_request_limit: int = Field(default=10, gt=0)
+    consult_tool_calls_limit: int = Field(default=8, gt=0)
     consult_command: list[str] = Field(default_factory=list)
     consult_servers: dict[str, ConsultServer] = Field(default_factory=dict)
 

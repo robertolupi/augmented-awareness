@@ -8,13 +8,16 @@ import (
 	"time"
 )
 
-func addJournalTool(s *server.MCPServer) {
-	journalTool := mcp.NewTool("weekly-journal",
+func weeklyJournalTool() mcp.Tool {
+	return mcp.NewTool("weekly-journal",
 		mcp.WithDescription("Read journal for the past week, up to and including today."),
 		mcp.WithIdempotentHintAnnotation(true),
-		mcp.WithReadOnlyHintAnnotation(false))
+		mcp.WithReadOnlyHintAnnotation(true))
+}
 
-	s.AddTool(journalTool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func addJournalTool(s *server.MCPServer) {
+
+	s.AddTool(weeklyJournalTool(), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var dateRange []string
 		start := time.Now().AddDate(0, 0, -6)
 		for i := 0; i < 7; i++ {

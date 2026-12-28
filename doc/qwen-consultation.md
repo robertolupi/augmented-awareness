@@ -32,7 +32,9 @@ restore the Science entry. Unset the variable to resume normal use.
 Each attempt gets a number, including failures. Inspect the latest attempt
 with `inspect_trace()`. A failed attempt leaves the previous successful
 history available unless the request cleared it with `fresh=true`.
-Each run allows 120 seconds, ten model requests and eight tool calls.
+Each run allows 120 seconds. Set `consult_request_limit` (default 10) and
+`consult_tool_calls_limit` (default 8) at the top of `aww.toml` to change the
+per-turn limits. Failed traces include the limit name and threshold.
 Tool output is limited to 12,000 characters for the model and 2,000 for
 trace excerpts. The server marks clipped text with `[truncated]`.
 
