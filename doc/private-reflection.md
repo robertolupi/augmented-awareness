@@ -1,6 +1,6 @@
 # Private reflection with Qwen in LM Studio
 
-**Status** — Design proposal for a future coding session. No implementation or privacy guarantees are implied.
+**Status** — The Python server supports scoped journal reads and literal search. [Server acceptance checks](lm-studio/README.md) cover synthetic records. End-to-end privacy verification in LM Studio is pending.
 
 ## Start with a conversation
 
@@ -76,6 +76,8 @@ The design target is that prompts, retrieved material, embeddings and answers st
 - Test with synthetic records first. Run a complete session offline with the model already present, then check outbound traffic and retained data during a connected test. Offline success alone cannot establish that a connected session stays private. If local inference fails, stop and explain the failure.
 
 ## Private conversation acceptance tests
+
+Run the [automated checks and LM Studio exercises](lm-studio/README.md) with synthetic records. The server reads a static profile at startup. An empty allowlist removes all vault tools, and `--count-calls` prints a per-process count of tool attempts to stderr. Session expiry and history isolation still depend on the host.
 
 Run these in the actual LM Studio launch profile with local Qwen, synthetic records and a local call counter. Check tool discovery, calls and returned evidence independently of the answer. Keep test diagnostics free of personal payloads.
 

@@ -1,6 +1,6 @@
 # A Python MCP server for Augmented Awareness
 
-**Status** — Milestones 1 and 2 implemented. The stdio server exposes `get-context`, `read-note`, `read-journal` and literal `search-content`. The LM Studio privacy checks remain pending.
+**Status** — Milestones 1 and 2 implemented. Milestone 3 has [automated server checks and an LM Studio run sheet](lm-studio/README.md). Host permissions, local Qwen behavior and data retention still need verification in the actual client.
 
 ## Run the stdio server
 

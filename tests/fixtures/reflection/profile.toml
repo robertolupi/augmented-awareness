@@ -1,0 +1,9 @@
+vault_path = "vault"
+
+[mcp.profiles.journal]
+allowed_folders = ["journal"]
+excluded_folders = ["journal/excluded"]
+max_hits = 1
+
+[mcp.profiles.closed]
+allowed_folders = []

@@ -1,0 +1,5 @@
+vault_path = "~/data/notes"
+
+[mcp.profiles.journal]
+allowed_folders = ["journal"]
+excluded_folders = []
