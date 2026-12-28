@@ -4,7 +4,7 @@
 ### Running from Codex
 
 Run `uv sync` from the repository root. Add one table per trusted stdio server
-to your local `aww.toml`. Adjust the executable and vault paths for your machine.
+to your local `aww.toml`. Adjust the executable and policy paths for your machine.
 
 ```toml
 [consult_servers.dayflow]
@@ -12,8 +12,8 @@ command = "/Applications/Dayflow.app/Contents/Helpers/dayflow"
 args = ["mcp"]
 
 [consult_servers.aww]
-command = "/Users/rlupi/src/augmented-awareness/journal"
-args = ["mcp", "--vault", "/Users/rlupi/data/notes"]
+command = "/absolute/path/to/repo/.venv/bin/aww-mcp"
+args = ["--config", "/absolute/path/to/repo/tests/fixtures/reflection/profile.toml", "--profile", "journal"]
 ```
 
 Launch `.venv/bin/aww-consult-mcp` from the repository root. The project Codex
@@ -68,7 +68,7 @@ Use the same tool names for every model. Capture calls and results in Python, in
 3. Pass the previous messages into each run and retain the complete returned history, as in [Streamlit chat](../pages/chat.py). Bound the turn duration, call count and result size. Report failures clearly and keep the last complete turn usable.
 4. Return evidence directly to the calling assistant during development. A hosted assistant can receive those excerpts. Exclude credentials and process environment from traces. Keep this server separate from the [private reflection](private-reflection.md) profile.
 
-Use the current Go server or a small Python fixture. Neither the [Python MCP port](python-mcp-design.md) nor [LanceDB retirement](retire-lancedb.md) blocks this experiment.
+Use [the Python stdio server](python-mcp-design.md) with the synthetic journal profile above for vault experiments. For the controlled omission test, use the fixture override described above. Omit Dayflow when testing only synthetic records.
 
 ### Acceptance test and stopping point
 

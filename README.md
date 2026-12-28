@@ -4,6 +4,10 @@ A tool to summarize insights from journal entries in an Obsidian vault.
 
 See AGENTS.md for more information.
 
+## Read-only MCP server
+
+Launch `.venv/bin/aww-mcp --config /absolute/path/to/profile.toml --profile reflection` after `uv sync`. See the [sample policy and tool examples](doc/python-mcp-design.md#run-the-stdio-server) and [LM Studio profiles](doc/lm-studio/README.md). The Python server replaces `journal mcp`. The Go CLI and TUI remain available for interactive use.
+
 ## Retrospective context
 
 With a tool-capable model, set `follow_links = true` in `aww.toml` for direct wikilinks and `retro_tools = true` for tasks, enclosing plans, the preceding review, logged minutes and numeric daily metrics. Both options default to off. Set `journal_section` to your time log heading if it differs from `Journal and events`. The [Obsidian plugin](obsidian-plugin/README.md) combines both options under **Retrospective tools**.

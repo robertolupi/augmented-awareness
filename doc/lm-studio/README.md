@@ -9,7 +9,7 @@ From the repository root, run `uv sync`, then `uv run pytest -q tests/test_priva
 | Scenario | Automated with a local stdio client | Requires LM Studio with local Qwen |
 | --- | --- | --- |
 | 1. Conversation only | The closed server advertises only metadata and rejects direct retrieval attempts. | Check discovery and zero calls over two turns, the question Qwen asks and any unsupported recollections. |
-| 2. Grant for one question | The journal profile exposes four read-only tools. Tests check permitted reads, blocked folders and the absence of Dayflow tools on this server. | Check all active integrations and whether permission expires on answer, timeout and cancellation. |
+| 2. Grant for one question | The journal profile exposes five read-only tools. Tests check permitted reads, blocked folders and the absence of Dayflow tools on this server. | Check all active integrations and whether permission expires on answer, timeout and cancellation. |
 | 3. Withdraw access | Restart under the closed profile. Replay the original reference, a journal request and the old search cursor. All three are rejected. | Check live withdrawal, warnings about retained context and isolation of a new chat. |
 | 4. Contrasting memories | Page through the two original hits, reopen their exact lines, reject excluded material and keep the repeated retrospective and plan out of the results. | Verify how citations render and whether Qwen uses the two accounts appropriately. |
 | 5. Partial activity | Server tests check excerpt clipping. Dayflow and Qwen's interpretation require a separate exercise. | Give Qwen the synthetic timeline below. Inspect its treatment of coverage, the day boundary and enjoyment. |
@@ -29,7 +29,7 @@ Run `uv run python doc/lm-studio/profiles.py` to generate absolute-path configur
 | `closed/mcp.json` | Only aww's `get-context`. Use to verify that the previous process has stopped. |
 | `journal/mcp.json` | Python aww with the local journal policy in `doc/lm-studio/reflection.toml`. Review the allowed and excluded folders before use. This grants access to every Markdown file under the permitted journal tree. |
 
-The journal profile is a persistent process grant. It cannot expire a grant after a single question. Editing TOML requires a restart. A manual switch to a clean chat can isolate a session, but cannot demonstrate automatic expiry. Record **unsupported** if the client lacks a required control. Keep the Go server, consultation bridge and Dayflow out of these profiles. Dayflow has independent access. Its implementation and configuration stay unchanged.
+The journal profile is a persistent process grant. It cannot expire a grant after a single question. Editing TOML requires a restart. A manual switch to a clean chat can isolate a session, but cannot demonstrate automatic expiry. Record **unsupported** if the client lacks a required control. Keep the consultation bridge and Dayflow out of these profiles. Dayflow has independent access. Its implementation and configuration stay unchanged.
 
 ## Manual run sheet
 

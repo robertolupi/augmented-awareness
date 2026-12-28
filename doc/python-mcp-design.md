@@ -1,6 +1,6 @@
 # A Python MCP server for Augmented Awareness
 
-**Status** — Milestones 1 and 2 are implemented. Milestone 3 has [server-side checks and an LM Studio run sheet](lm-studio/README.md). Milestone 4 has three read-only tools tested with synthetic notes and fake providers. LM Studio privacy checks and live macOS authorization tests remain pending.
+**Status** — Milestones 1 and 2 are implemented. Milestone 3 has [server-side checks and an LM Studio run sheet](lm-studio/README.md). Milestone 4 has three read-only tools tested with synthetic notes and fake providers. Milestone 5 retired the Go MCP server after Qwen evaluation. The independent LM Studio privacy checks and live macOS authorization tests remain pending.
 
 ## Run the stdio server
 
@@ -68,7 +68,7 @@ Run `uv run pytest -q tests/test_mcp_context.py tests/test_integrations.py`. The
 
 ## Decision
 
-Replace the Go MCP server with a small Python stdio server for local reflection in LM Studio. Give Qwen a few focused ways to retrieve evidence from Obsidian, Apple Calendar and Reminders. Keep Dayflow's existing MCP server alongside aww. Share Python services with chat, the CLI and Streamlit so improvements to retrieval and parsing reach all callers.
+Use the Python stdio server for local reflection in LM Studio. Give Qwen a few focused ways to retrieve evidence from Obsidian, Apple Calendar and Reminders. Keep Dayflow's existing MCP server alongside aww. Share Python services with chat, the CLI and Streamlit so improvements to retrieval and parsing reach all callers.
 
 **Start with a fresh MCP contract.** Retire the old tool names, argument formats, page resource URIs and response layouts. There is no compatibility layer or requirement to reproduce every Go feature. Keep the Go CLI and TUI working independently.
 
@@ -128,7 +128,7 @@ Skip generic vault resources, scratchpad writes, evaluation, unrestricted CLI ex
 
 ### Tool descriptions and follow-up reads
 
-Include exact argument examples in the model-facing descriptions. The current Go tool uses `aww_read-page` with `{"pages":["2026-12-28"]}`. Qwen previously guessed `aww_read_pages`. For the Python contract, document one canonical way to open a daily entry, for example `read-journal({"start":"2026-12-28","end":"2026-12-28"})`. Show the exact reference returned by search in a follow-up example such as `read-note({"ref":"journal/2026/12/2026-12-28.md","start_line":12,"end_line":18})`.
+Include exact argument examples in the model-facing descriptions. The retired Go tool used `aww_read-page` with `{"pages":["2026-12-28"]}`. Qwen previously guessed `aww_read_pages`. For the Python contract, document one canonical way to open a daily entry, for example `read-journal({"start":"2026-12-28","end":"2026-12-28"})`. Show the exact reference returned by search in a follow-up example such as `read-note({"ref":"journal/2026/12/2026-12-28.md","start_line":12,"end_line":18})`.
 
 Return an explicit status for a missing note, an empty note and a partial read. Put scope, citation and continuation information before the excerpt so a client that clips the tail preserves them. Label generated accounts and link them to their original evidence when known. A repeated passage in a retrospective cannot independently corroborate the journal.
 
@@ -168,6 +168,12 @@ Keep tool arguments, content and sensitive paths out of logs. Test offline start
 2. **Ship journal reads and literal search.** Run against a synthetic vault with Obsidian closed and no index. Find a phrase inside a date-named note, open its exact lines and find a contrasting entry from another month. Exercise missing days, empty notes, clipped results, moved files, symlinks and exclusions changed between pages. Reject a cursor after its scope expires.
 3. **Pass the [private conversation acceptance tests](private-reflection.md#private-conversation-acceptance-tests).** Verify zero retrieval in chat-only mode, source isolation, expiry, revocation, offline operation, retention and failure without remote fallback. Check the actual calls and citations in LM Studio. Use a synthetic timeline for clipping and day-boundary cases. Keep Dayflow unchanged.
 4. **Add optional context.** Test note tasks with duplicate text and completed items. Wire Calendar and Reminders through fake providers, then selected macOS test sources. Verify independent denial and revocation, unavailable providers and correct distinctions between scheduled events, open reminders and completed work. Run the existing Python callers' tests.
-5. **Switch and retire.** Document the new launch configuration, replace the Go server entry in the target profile and avoid running duplicate aww servers. Keep the previous launch configuration for rollback during evaluation. Once the Python reflection workflow passes, remove [the Go MCP command](../cmd/mcp.go), its registration, [MCP-only handlers](../internal/mcptools/server.go) and unused dependencies. Run Go build and tests plus Python tests. Preserve shared application logic used by Go commands.
+5. **Switch and retire (complete).** LM Studio and `aww-consult-mcp` now launch the same Python executable with explicit profiles. Qwen was tested against the Python server. The Go CLI no longer registers `mcp`. Its shared application services, CLI commands and TUI remain available.
+
+### Launch after migration
+
+Run `uv sync` and configure only one aww vault server per client. In LM Studio, use the [profile generator](lm-studio/README.md#launch-profiles). For development, use the [consultation configuration](qwen-consultation.md#running-from-codex) with a synthetic vault. Both clients launch `/absolute/path/to/repo/.venv/bin/aww-mcp --config /absolute/path/to/policy.toml --profile journal` when the selected TOML defines `[mcp.profiles.journal]`. Restart the client connection to refresh the tool list. Check `get-context` before reading notes. A folder policy is specific to the selected profile.
+
+Rebuild an existing Go checkout with `go build -o journal .` to replace an older executable. Verify with `journal --help`, `go build ./...`, `go test ./...` and `PYTHONPATH=. uv run pytest -q`.
 
 The first useful release ships with scoped vault reads and literal search after the private conversation checks pass. Calendar and Reminders follow independently. When semantic search is ready, verify a bilingual hit opens the correct source lines and run the [retrieval benchmark](retire-lancedb.md) before enabling it.

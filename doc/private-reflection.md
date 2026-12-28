@@ -23,7 +23,7 @@ Keep these sources independently selectable. Do not merge Obsidian checkboxes an
 
 ## Proposed architecture
 
-Use LM Studio directly with local Qwen. The [Python MCP design](python-mcp-design.md) supersedes the earlier separate Apple server proposal. The aww process supplies vault tools and, later, independently enabled Calendar and Reminders readers. Dayflow remains a separate, optional server. Changing its MCP responses requires changes to Dayflow itself, which are outside this work.
+Use LM Studio directly with local Qwen. The [Python MCP design](python-mcp-design.md) supersedes the earlier separate Apple server proposal. The aww process supplies vault tools and independently enabled Calendar and Reminders readers. Dayflow remains a separate, optional server. Changing its MCP responses requires changes to Dayflow itself, which are outside this work.
 
 Start in **chat only** with no personal tools. Let the user grant selected sources for one question or for the conversation. A date mentioned in passing grants no access. The host must enforce the selection on discovery and invocation, including follow-up calls. A one-question grant expires after the answer, cancellation or failure. Removing tools leaves earlier evidence in chat history. Offer a fresh session without that history when access ends. If the client cannot change tools mid-chat, switch to a separate preset in a fresh chat.
 
@@ -31,9 +31,7 @@ Let Qwen compare small results during the conversation. Each result should ident
 
 ### First addition — find earlier writing by content
 
-The Go MCP [search-pages tool](../internal/mcptools/search.go) matches page names. A question such as “When did I last write about starting over?” needs a match inside the note even when the filename is just a date.
-
-Add `search-content(query, from?, to?, tags?, scope?, limit?)`. Start with literal Markdown search over allowed folders. Return a few short passages with page, heading or line reference, date when known, and source type. Default to original journal entries. Let the user widen the search to reading notes, projects or generated retrospectives. Use `read-note` for selective follow-up. Enforce exclusions on follow-up reads too.
+A question such as “When did I last write about starting over?” needs a match inside the note even when the filename is just a date. Use [`search-content`](python-mcp-design.md#journal-and-search-contract) with `{"query":"starting over"}` for literal Markdown search over original daily entries. Use `read-note` with the returned reference and line range to inspect a passage. Apply the same exclusions to both steps.
 
 Try short terms separately before treating a long phrase as a dead end. In the LM Studio exploration, a long Dayflow query returned nothing while two shorter terms found the same session. It showed setup activity, with no evidence of implementation. Deduplicate by source reference and describe exactly what a match supports.
 
@@ -70,7 +68,7 @@ Keep the [consultation bridge](qwen-consultation.md) in the development profile.
 
 The design target is that prompts, retrieved material, embeddings and answers stay on the Mac throughout reflection. Verify the whole path before relying on it for sensitive conversations.
 
-- Load the model locally. Use local MCP processes and disable remote inference, fallback providers, web tools and unrelated integrations in this profile. Keep the existing `remember` write tool unavailable. Enforce read-only access through the tools exposed to the session.
+- Load the model locally. Use local MCP processes and disable remote inference, fallback providers, web tools and unrelated integrations in this profile. Enforce read-only access through the tools exposed to the session.
 - Keep source access opt-in. Apply restrictions before returning results to the model. Avoid logging queries, snippets, event titles or tool payloads. Treat chat transcripts and any future search index as sensitive copies.
 - Document where LM Studio retains chats and tool results, how to remove them, and whether backups or sync include them. Existing iCloud or vault sync is a separate data path. Local inference does not change it.
 - Test with synthetic records first. Run a complete session offline with the model already present, then check outbound traffic and retained data during a connected test. Offline success alone cannot establish that a connected session stays private. If local inference fails, stop and explain the failure.
@@ -98,6 +96,6 @@ Run these in the actual LM Studio launch profile with local Qwen, synthetic reco
 3. **Add Apple context.** Exercise the two readers with a recurring event, an undated reminder and an excluded list. Revoke one permission and verify the other source still works. A scheduled event and an open reminder never establish completion.
 4. **Evaluate longer-term recall.** Try tag history and an opt-in random memory using the same scope controls. Consider related entries via local embeddings only if text search misses useful paraphrases. Check the existing local search stack before adding another index. Plan for deletion, changed permissions and stale entries.
 
-Keep [read-tasks](../internal/mcptools/readtasks.go) as a separate follow-up. The exploration found fewer returned tasks than visible checkboxes even after widening the date range. Reproduce with synthetic notes varying headings, nesting and date markers before attributing a cause. The handler compares a string to lowercase `"true"`, while the model sent `"True"`. Retest completed items with the accepted spelling and consider a typed boolean with backward compatibility. This detail does not explain missing open items.
+Use [`read-note-tasks`](python-mcp-design.md#optional-context-milestone-4) with `status="all"` to include completed checkboxes. Compare the returned references and line numbers with the original daily notes. Keep repeated text at distinct positions and check for a continuation cursor before drawing conclusions about missing items.
 
 Defer automatic weekly reports, persistent cross-source links and task history until actual conversations demonstrate a need. If saving a reflection becomes useful, design a separate explicit review step where the user chooses the exact text and destination.

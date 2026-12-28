@@ -59,7 +59,6 @@ func init() {
 	initListCmd()
 	initAmendCmd()
 	initUiCmd()
-	initMcpCmd()
 	initTasksCmd()
 	initSearchCmd()
 	initIndexCmd()

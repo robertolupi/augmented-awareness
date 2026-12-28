@@ -13,7 +13,7 @@ The goal is to support two distinct questions in a [private reflection session](
 | “Where did I write ‘creative routine’?” | Search for the phrase in Obsidian. | Matching lines with locations. |
 | “When did planning start getting in the way of creating?” | Compare the question with journal passages, including passages written in Italian. | A few relevant excerpts from different dates with links back to the original notes. |
 
-EmbeddingGemma generates vectors. SQLite stores them. Neither requires Obsidian to be running. Only the Obsidian text search path depends on the desktop application. Keep the Go MCP port and the Apple integrations independent of this migration.
+EmbeddingGemma generates vectors. SQLite stores them. Neither requires Obsidian to be running. Only the Obsidian text search path depends on the desktop application. Keep the Python MCP server and the Apple integrations independent of this migration.
 
 ## What changes
 
@@ -33,7 +33,7 @@ Keep the selected vault and maximum access scope in trusted configuration. A req
 | `aww search --rag` | Use semantic search. Explain how to build the cache if it is missing. |
 | `aww index` | Keep incremental refresh as the default and preserve `--incr` and `--clean`. Report added, changed, removed, unchanged and failed counts. |
 | Python chat and Streamlit | Inject the service through [ChatDeps](../aww/deps.py). Keep the existing search tool callable, describe its actual mode and expose semantic search explicitly. Avoid starting a model or opening a database at chat startup. |
-| Future Python MCP | Expose read-only `search-content` and `search-semantic`. Later, `related-entries` can reuse a passage vector and exclude its source note. |
+| Python MCP | Keep literal `search-content` and add `search-semantic` when ready. Later, `related-entries` can reuse a passage vector and exclude its source note. |
 
 ### Text search
 
