@@ -5,7 +5,7 @@ import json
 import subprocess
 from typing import Any
 
-from aww.config import DayflowCLIConfig
+from aww.integration_config import DayflowCLIConfig
 from aww.integrations.base import (
     DayflowCard,
     DayflowCategoryTotal,

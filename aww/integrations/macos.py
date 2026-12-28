@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import datetime
+import os
 import sys
 import threading
+from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from aww.config import MacOSCalendarConfig, MacOSRemindersConfig
-from aww.integrations.base import CalendarEvent, IntegrationError, ReminderItem
+from aww.integration_config import MacOSCalendarConfig, MacOSRemindersConfig
+from aww.integrations.base import AccessDenied, CalendarEvent, IntegrationError, ReminderItem
 from aww.integrations.formatters import _clean_text
 
 _NS_UNDEFINED_THRESHOLD = 10000
@@ -27,6 +30,12 @@ def _import_eventkit() -> tuple[Any, Any]:
 
 
 def _local_tz() -> datetime.tzinfo:
+    # A fixed offset for today is wrong for dates on the other side of DST.
+    try:
+        zone = os.getenv("TZ") or Path("/etc/localtime").resolve().as_posix().split("/zoneinfo/")[-1]
+        return ZoneInfo(zone)
+    except (OSError, ValueError, KeyError):
+        pass
     tz = datetime.datetime.now().astimezone().tzinfo
     return tz if tz is not None else datetime.timezone.utc
 
@@ -100,7 +109,7 @@ def _request_access(
         getattr(eventkit, "EKAuthorizationStatusRestricted", 1),
     }
     if status in denied_statuses:
-        raise IntegrationError(
+        raise AccessDenied(
             f"Access to macOS {entity_label} is denied. "
             f"Grant access in System Settings > Privacy & Security > {entity_label}."
         )
@@ -124,7 +133,7 @@ def _request_access(
         )
     if not result["granted"]:
         err_msg = f" ({result['error']})" if result["error"] else ""
-        raise IntegrationError(
+        raise AccessDenied(
             f"Access to macOS {entity_label} was not granted{err_msg}."
         )
 
@@ -195,7 +204,9 @@ class MacOSCalendarProvider:
             if not all_day and ev_end <= start_dt:
                 continue
 
-            title = str(ek_event.title() or "(Untitled)").strip() or "(Untitled)"
+            title = ""
+            if self.config.include_titles:
+                title = str(ek_event.title() or "(Untitled)").strip() or "(Untitled)"
             cal_obj = ek_event.calendar()
             calendar_name = str(cal_obj.title()).strip() if cal_obj and cal_obj.title() else None
             location = (
@@ -212,6 +223,7 @@ class MacOSCalendarProvider:
             events.append(
                 CalendarEvent(
                     title=title,
+                    occurrence_id=getattr(ek_event, "eventIdentifier", lambda: None)(),
                     start=ev_start,
                     end=ev_end,
                     all_day=all_day,
@@ -282,7 +294,9 @@ class MacOSRemindersProvider:
                 else:
                     is_overdue = False
 
-            title = str(ek_rem.title() or "(Untitled)").strip() or "(Untitled)"
+            title = ""
+            if self.config.include_titles:
+                title = str(ek_rem.title() or "(Untitled)").strip() or "(Untitled)"
             cal_obj = ek_rem.calendar()
             list_name = str(cal_obj.title()).strip() if cal_obj and cal_obj.title() else None
             raw_priority = ek_rem.priority()

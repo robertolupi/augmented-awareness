@@ -7,17 +7,12 @@ import re
 from datetime import date
 
 from aww.obsidian import HEADER_RE
+from aww.task_markers import DATE_PATTERN, DUE_RE, SCHEDULED_RE, START_RE, find_date
 
-# Symbols of the Obsidian Tasks plugin (emoji format), including the alternates
-# it accepts when reading. Each may be followed by a variation selector.
-_DATE = r"\ufe0f?\s*(\d{4}-\d{2}-\d{2})"
-START_RE = re.compile("🛫" + _DATE)
-SCHEDULED_RE = re.compile("[⏳⌛]" + _DATE)
-DUE_RE = re.compile("[📅📆🗓]" + _DATE)
 # Fields that carry nothing useful for the MOTD: created, done and cancelled
 # dates, recurrence, on-completion action, id and dependencies.
 NOISE_RE = re.compile(
-    "[➕✅❌]" + _DATE
+    "[➕✅❌]" + DATE_PATTERN
     + r"|🔁\ufe0f?\s*[a-zA-Z0-9, !]+"
     + r"|🏁\ufe0f?\s*[a-zA-Z]+"
     + r"|(?:🆔|⛔)\ufe0f?\s*[\w-]+(?:\s*,\s*[\w-]+)*"
@@ -38,15 +33,6 @@ QUESTION_RE = re.compile(
     r"^\s*(?:[-*+•]|\d+[.)])\s+(\*\*|__|\*|_)(?P<question>.+?\?)\s*\1(?P<answer>.*)$"
 )
 BULLET_RE = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
-
-
-def _find_date(regex: re.Pattern, text: str) -> date | None:
-    if m := regex.search(text):
-        try:
-            return date.fromisoformat(m.group(1))
-        except ValueError:
-            return None
-    return None
 
 
 def _format_day(d: date) -> str:
@@ -88,8 +74,8 @@ def filter_tasks(text: str, today: date) -> str:
             out.append(line)
             continue
         indent, bullet, description = m.groups()
-        due = _find_date(DUE_RE, description)
-        dates = [_find_date(START_RE, description), _find_date(SCHEDULED_RE, description)]
+        due = find_date(DUE_RE, description)
+        dates = [find_date(START_RE, description), find_date(SCHEDULED_RE, description)]
         actionable_from = max((d for d in dates if d), default=None)
         if (
             actionable_from

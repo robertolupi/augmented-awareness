@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from aww.config import (
+from aww.integration_config import (
     CalendarConfig,
     DayflowCLIConfig,
     DayflowConfig,

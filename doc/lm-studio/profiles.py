@@ -19,7 +19,11 @@ def aww(config: Path, profile: str, *, count=False):
 def main():
     if not SERVER.is_file():
         raise SystemExit("Run uv sync in the project root first.")
-    journal = aww(HERE / "reflection.toml", "journal")
+    policy = HERE / "reflection.toml"
+    if not policy.exists():
+        with policy.open("xb") as stream:
+            stream.write((HERE / "reflection.example.toml").read_bytes())
+    journal = aww(policy, "journal")
     choices = {
         "chat": {},
         "synthetic": {"aww": aww(SYNTHETIC, "journal", count=True)},

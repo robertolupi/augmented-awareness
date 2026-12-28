@@ -1,6 +1,6 @@
 # A Python MCP server for Augmented Awareness
 
-**Status** — Milestones 1 and 2 implemented. Milestone 3 has [automated server checks and an LM Studio run sheet](lm-studio/README.md). Host permissions, local Qwen behavior and data retention still need verification in the actual client.
+**Status** — Milestones 1 and 2 are implemented. Milestone 3 has [server-side checks and an LM Studio run sheet](lm-studio/README.md). Milestone 4 has three read-only tools tested with synthetic notes and fake providers. LM Studio privacy checks and live macOS authorization tests remain pending.
 
 ## Run the stdio server
 
@@ -33,6 +33,38 @@ Both tools use inclusive ISO dates and resolve `journal_dir` and `retrospectives
 - **Journal.** Supply both dates. Choose `source` from `journal` (default) or `retrospective` (generated). Choose `period` from `daily` (default), `weekly`, `monthly` or `yearly`. Read each intersecting period once, using its first requested day as the date. Weekly references use the ISO week year. The server reads canonical filenames and skips numbered variants.
 - **Search.** The `literal` backend scans Markdown locally, with no index or Obsidian process. It treats punctuation literally and matches case-insensitively within one line. Each matching line contributes one hit, ordered by reference and line. Default `scope` is `journal` (original daily entries only). Explicit `retrospectives` and `vault` scopes include generated accounts and all permitted Markdown respectively. Optional `start` and `end` filters omit files without a daily date. Set `limit` to lower the profile's hit cap. A clipped excerpt is marked on the hit. Check `unavailable_count` before concluding there were no matches.
 - **Pagination.** Repeat the original arguments with the returned `cursor` while the page is truncated. Each page shares its character budget across Markdown bodies or excerpts. On `stale`, restart the query. Permissions are checked on each call. Search validates the scoped file list and revisions, while journal continuation checks the next entry. This is a live read, so edits can change later results.
+
+## Optional context (milestone 4)
+
+The existing journal profile gains `read-note-tasks`. Calendar and Reminders each require a separate source grant in the selected MCP profile. To opt in, append the relevant table to the sample above, using exact local source names. Restart the server after editing. The general CLI integration settings do not grant MCP access.
+
+```toml
+[mcp.profiles.reflection.calendar]
+enabled = true
+calendars = ["Studio"]
+include_titles = false
+timeout_seconds = 15
+
+[mcp.profiles.reflection.reminders]
+enabled = true
+lists = ["Errands"]
+include_titles = true
+timeout_seconds = 15
+```
+
+Omit either table to hide that tool. An empty or blank-only selection hides it too. Source names must be unique across accounts to distinguish them by name. A caller can narrow the permitted names. An empty intersection returns `denied` before provider initialization. Set `allowed_folders = []` in the parent profile to offer only Apple context and `get-context`. The process still requires a valid vault path. Discovery reads profile metadata only. Each Apple call builds a fresh provider and rechecks authorization.
+
+| Example | Interpretation |
+| --- | --- |
+| `read-note-tasks({"start":"2026-03-29","end":"2026-03-29","status":"all","tag":"#piano"})` | Select original daily notes by inclusive note date. Default `open` means an unchecked box. Use `done` for checked boxes or `all` for both. Tags match exactly, case-insensitively, with or without the leading hash. Keep the original Markdown, heading, reference, 1-based line and separate date markers. A due date never moves an item to another source note. |
+| `read-calendar({"start":"2026-03-28","end":"2026-03-29","calendars":["Studio"]})` | Interpret both dates in the local time zone. Preserve original start and end times for overlapping events and exclusive end dates for all-day events. Collapse repeated sightings of an identified occurrence, keeping distinct starts in the same series. A scheduled interval gives no evidence of attendance. |
+| `read-reminders({"day":"2026-03-29","lists":["Errands"],"include_overdue":true,"include_undated":false})` | Select currently incomplete reminders due that local day. Earlier dates and undated items each require an explicit flag. Every result describes the rule. A past date filters today's incomplete records and cannot reconstruct a past backlog or completion history. |
+
+Both Apple tools hide titles by default. Allow titles independently per source using the local TOML. Notes, locations, attendees and provider IDs are excluded. Check `status` for `denied` or `unavailable` before interpreting an empty list. A failed calendar day discards earlier results from that call. The other tools remain usable. A timeout ends the caller's wait. A native operation already in progress may finish in the background.
+
+The profile's `max_days` limits journal task and calendar intervals. Use narrower ranges if rejected. `max_hits` bounds returned items and `max_chars` bounds checkbox text or titles. For tasks, repeat the same arguments with the returned cursor. For a clipped line, use `read-note` at the cited line. For clipped Apple results, narrow the date or source selection.
+
+Run `uv run pytest -q tests/test_mcp_context.py tests/test_integrations.py`. The tests use a throwaway vault, injected providers and simulated EventKit calls. Before enabling personal data, use disposable macOS calendars and lists from the actual LM Studio launch path. Deny access to one, grant the other, revoke it between requests and check that journal access still works. Check date-only items, overnight and recurring events, time changes and title visibility. OS-level revocation and host retention require the [manual acceptance run](lm-studio/README.md).
 
 ## Decision
 
@@ -104,7 +136,7 @@ Return an explicit status for a missing note, an empty note and a partial read. 
 
 Use [the existing factories](../aww/integrations/factory.py) and [provider protocols](../aww/integrations/base.py). Keep the [MOTD caller](../aww/cli/motd.py) working with its current single-day operations. Add new capabilities to the shared layer only when they can be supported faithfully.
 
-**Calendar.** The [macOS provider](../aww/integrations/macos.py) already reads a local day and filters calendars, all-day events and declined invitations. Start with a bounded sequence of day reads. Deduplicate multi-day occurrences using a stable occurrence identifier and start instant. Add an optional identifier to the provider result before relying on this across days. Keep distinct recurring occurrences. Test daylight-saving changes and events spanning midnight. Avoid returning notes, attendees or locations.
+**Calendar.** The [macOS provider](../aww/integrations/macos.py) already reads a local day and filters calendars, all-day events and declined invitations. Start with a bounded sequence of day reads. Deduplicate multi-day occurrences using a stable occurrence identifier and start instant. The provider supplies an optional EventKit identifier for this comparison. Keep unidentified records separate. Keep distinct recurring occurrences. Test daylight-saving changes and events spanning midnight. Avoid returning notes, attendees or locations.
 
 **Reminders.** The current provider reads incomplete reminders and applies due-day, overdue and undated filters. It cannot reconstruct a historical backlog. A request for last December must never imply that today's incomplete items represent what was open then. For a later release, add an explicit completion-date query and completion timestamps to the provider. A postponement history would require separate evidence. Avoid inferring it from a current due date.
 

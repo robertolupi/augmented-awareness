@@ -1,25 +1,32 @@
 """Read-only stdio tools for a locally selected reflection profile."""
 
 import argparse
+import asyncio
 import logging
-import os
 import sys
 import tomllib
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
-from zoneinfo import ZoneInfo
+
+from anyio import to_thread
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
+from aww.integrations.macos import _local_tz
+
+from .apple import AppleReaders, CalendarPolicy, RemindersPolicy
 from .notes import NoteReader
 from .retrieval import Period, Retrieval, Scope, Source
+from .tasks import Status, note_tasks
 
 
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    calendar: CalendarPolicy = Field(default_factory=CalendarPolicy)
+    reminders: RemindersPolicy = Field(default_factory=RemindersPolicy)
     allowed_folders: list[str]
     excluded_folders: list[str] = Field(default_factory=list)
     max_days: int = Field(default=7, ge=1, le=366)
@@ -27,7 +34,7 @@ class Profile(BaseModel):
     max_chars: int = Field(default=8000, ge=1, le=8000)
 
 
-def load_retrieval(config: Path, profile: str) -> Retrieval:
+def load_profile(config: Path, profile: str) -> tuple[Retrieval, Profile]:
     config = config.resolve(strict=True)
     with config.open("rb") as stream:
         settings = tomllib.load(stream)
@@ -41,26 +48,42 @@ def load_retrieval(config: Path, profile: str) -> Retrieval:
         reader, settings.get("journal_dir", "journal"),
         settings.get("retrospectives_dir", "retrospectives"),
         policy.max_days, policy.max_hits,
-    )
+    ), policy
+
+
+def load_retrieval(config: Path, profile: str) -> Retrieval:
+    return load_profile(config, profile)[0]
 
 
 def load_reader(config: Path, profile: str) -> NoteReader:
     return load_retrieval(config, profile).notes
 
 
-def local_context(now: datetime, *, enabled: bool = True) -> dict[str, object]:
+def local_context(now: datetime, *, capabilities: list[str] | None = None) -> dict[str, object]:
     year, week, _ = now.isocalendar()
     return {
         "date": now.date().isoformat(),
         "time_zone": getattr(now.tzinfo, "key", now.tzname()),
         "utc_offset": now.isoformat()[-6:],
         "iso_week": f"{year}-W{week:02d}",
-        "capabilities": ["read-note", "read-journal", "search-content"] if enabled else [],
+        "capabilities": capabilities or [],
         "day_boundaries": {"vault": "00:00"},
     }
 
 
-def create_server(retrieval: Retrieval) -> MCPServer:
+async def provider_call(timeout, func, *args):
+    # EventKit may block on a permission prompt. Keep the stdio loop responsive.
+    try:
+        async with asyncio.timeout(timeout):
+            return await to_thread.run_sync(func, *args, abandon_on_cancel=True)
+    except TimeoutError:
+        return {"status": "unavailable", "reason": "timeout"}
+    except Exception:
+        # Native exceptions may contain titles, list names and file paths.
+        return {"status": "unavailable"}
+
+
+def create_server(retrieval: Retrieval, apple: AppleReaders | None = None) -> MCPServer:
     server = MCPServer("aww-mcp")
     annotations = ToolAnnotations(
         read_only_hint=True,
@@ -69,18 +92,50 @@ def create_server(retrieval: Retrieval) -> MCPServer:
         open_world_hint=False,
     )
 
-    enabled = bool(retrieval.notes.allowed) and not retrieval.notes.excluded_path(Path("."))
+    capabilities = []
+    enabled = any(retrieval.accessible(folder) for folder in retrieval.notes.allowed)
+    if enabled:
+        capabilities.extend(["read-note", "read-journal", "search-content", "read-note-tasks"])
 
     @server.tool(name="get-context", annotations=annotations, structured_output=True)
     def get_context() -> dict[str, object]:
         """Get local date, time zone, ISO week and capabilities without reading notes. Example: {}."""
-        now = datetime.now().astimezone()
-        try:
-            zone = os.getenv("TZ") or Path("/etc/localtime").resolve().as_posix().split("/zoneinfo/")[-1]
-            now = now.astimezone(ZoneInfo(zone))
-        except (OSError, ValueError, KeyError):
-            pass
-        return local_context(now, enabled=enabled)
+        return local_context(datetime.now(_local_tz()), capabilities=capabilities)
+
+    if apple and apple.calendar.select(apple.calendar.calendars, None):
+        capabilities.append("read-calendar")
+
+        @server.tool(name="read-calendar", annotations=annotations, structured_output=True)
+        async def read_calendar(
+            start: date, end: date, calendars: list[str] | None = None,
+        ) -> dict[str, object]:
+            """Read scheduled intervals, not proof of attendance. Dates are inclusive and local.
+            Example: {"start":"2026-03-28","end":"2026-03-29","calendars":["Work"]}.
+            All-day end dates are exclusive. Titles require local permission.
+            """
+            return await provider_call(
+                apple.calendar.timeout_seconds, apple.read_calendar, start, end, calendars,
+            )
+
+    if apple and apple.reminders.select(apple.reminders.lists, None):
+        capabilities.append("read-reminders")
+
+        @server.tool(name="read-reminders", annotations=annotations, structured_output=True)
+        async def read_reminders(
+            day: date, lists: list[str] | None = None,
+            include_overdue: bool = False, include_undated: bool = False,
+        ) -> dict[str, object]:
+            """Read currently incomplete items due on a local day, not historical backlog.
+            Example: {"day":"2026-03-28","lists":["Home"],"include_overdue":true}.
+            Undated items require include_undated. Due dates cannot establish postponements.
+            """
+            result = await provider_call(
+                apple.reminders.timeout_seconds, apple.read_reminders, day, lists,
+                include_overdue, include_undated,
+            )
+            result["selection"] = dict(current_incomplete_only=True, due_on=day.isoformat(),
+                                       include_overdue=include_overdue, include_undated=include_undated)
+            return result
 
     if not enabled:
         return server
@@ -100,6 +155,17 @@ def create_server(retrieval: Retrieval) -> MCPServer:
         start_offset counts characters from the start of the first line (zero-based).
         """
         return retrieval.notes.read(ref, heading, start_line, end_line, start_offset)
+
+    @server.tool(name="read-note-tasks", annotations=annotations, structured_output=True)
+    def read_note_tasks(
+        start: date, end: date, tag: str | None = None, status: Status = "open",
+        cursor: str | None = None,
+    ) -> dict[str, object]:
+        """Read Markdown checkboxes by inclusive daily note dates, independently of due markers.
+        Example: {"start":"2026-03-28","end":"2026-03-29","tag":"#music","status":"all"}.
+        Only checked boxes are done. Repeat the arguments with the cursor for more lines.
+        """
+        return note_tasks(retrieval, start, end, tag, status, cursor)
 
     @server.tool(name="read-journal", annotations=annotations, structured_output=True)
     def read_journal(
@@ -148,11 +214,15 @@ def main():
                         help="Print only cumulative tool call counts to stderr for local testing")
     args = parser.parse_args()
     try:
-        retrieval = load_retrieval(args.config, args.profile)
+        retrieval, policy = load_profile(args.config, args.profile)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         parser.error("Cannot load MCP profile. Check the configuration, vault and folder policy.")
     logging.disable(logging.INFO)
-    server = create_server(retrieval)
+    apple = AppleReaders(
+        policy.calendar, policy.reminders, max_days=policy.max_days,
+        max_hits=policy.max_hits, max_chars=policy.max_chars,
+    )
+    server = create_server(retrieval, apple)
     if args.count_calls:
         server.middleware.append(CallCounter())
     server.run(transport="stdio")

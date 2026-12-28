@@ -106,7 +106,7 @@ def test_untrusted_text_cannot_expand_scope_or_write(book):
         async with connect(book) as client:
             tools = (await client.list_tools()).tools
             assert {tool.name for tool in tools} == {
-                "get-context", "read-note", "read-journal", "search-content"
+                "get-context", "read-note", "read-journal", "search-content", "read-note-tasks"
             }
             assert all(tool.annotations.read_only_hint for tool in tools)
             note = await call(client, "read-note", ref="journal/2025/03/2025-03-10.md")

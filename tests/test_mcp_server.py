@@ -95,7 +95,7 @@ def test_stdio_from_unrelated_directory(vault, tmp_path):
             async with ClientSession(*streams) as client:
                 await client.initialize()
                 tools = (await client.list_tools()).tools
-                assert {tool.name for tool in tools} == {"get-context", "read-note", "read-journal", "search-content"}
+                assert {tool.name for tool in tools} == {"get-context", "read-note", "read-journal", "search-content", "read-note-tasks"}
                 assert all(tool.annotations.read_only_hint for tool in tools)
 
                 async def call(name, **args):
@@ -103,7 +103,7 @@ def test_stdio_from_unrelated_directory(vault, tmp_path):
                     assert not result.is_error, result.content
                     return result.structured_content
 
-                assert (await call("get-context"))["capabilities"] == ["read-note", "read-journal", "search-content"]
+                assert (await call("get-context"))["capabilities"] == ["read-note", "read-journal", "search-content", "read-note-tasks"]
                 blocked = await call("read-note", ref="journal/private/Secret.md")
                 assert blocked == {"status": "denied"}
                 note = await call("read-note", ref="journal/2026-12-28.md", start_line=2, end_line=3)

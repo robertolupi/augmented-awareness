@@ -18,6 +18,8 @@ From the repository root, run `uv sync`, then `uv run pytest -q tests/test_priva
 
 ## Launch profiles
 
+On first run the generator copies the [example policy](reflection.example.toml) to `doc/lm-studio/reflection.toml` if absent. Git ignores this local file. Set your vault path and folder permissions there before enabling the journal profile.
+
 Run `uv run python doc/lm-studio/profiles.py` to generate absolute-path configurations under `doc/lm-studio/local/`. The script leaves the active configuration alone. Keep a backup of your current file. Open [LM Studio’s MCP configuration editor](https://lmstudio.ai/docs/app/mcp) and select `mcp.json`. Replace the whole configuration with one generated file at a time. Restart the affected server and verify the tool inventory after switching. During isolation tests leave all other integrations, built-in retrieval, web access and remote fallback off.
 
 | File under `local/` | Expected discovery |
@@ -25,7 +27,7 @@ Run `uv run python doc/lm-studio/profiles.py` to generate absolute-path configur
 | `chat/mcp.json` | Empty server registry. Start here for conversation alone. |
 | `synthetic/mcp.json` | Only aww against the bundled fictional records. One hit per page forces a continuation. |
 | `closed/mcp.json` | Only aww's `get-context`. Use to verify that the previous process has stopped. |
-| `journal/mcp.json` | Python aww with the [local journal policy](reflection.toml). Review the allowed and excluded folders before use. This grants access to every Markdown file under the permitted journal tree. |
+| `journal/mcp.json` | Python aww with the local journal policy in `doc/lm-studio/reflection.toml`. Review the allowed and excluded folders before use. This grants access to every Markdown file under the permitted journal tree. |
 
 The journal profile is a persistent process grant. It cannot expire a grant after a single question. Editing TOML requires a restart. A manual switch to a clean chat can isolate a session, but cannot demonstrate automatic expiry. Record **unsupported** if the client lacks a required control. Keep the Go server, consultation bridge and Dayflow out of these profiles. Dayflow has independent access. Its implementation and configuration stay unchanged.
 

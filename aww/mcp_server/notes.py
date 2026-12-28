@@ -15,8 +15,8 @@ def relative_ref(value: str) -> Path:
     return path
 
 
-def headings(lines: list[str]):
-    """Yield zero-based ATX heading positions outside fenced examples."""
+def markdown_lines(lines: list[str]):
+    """Skip fenced examples and preserve original zero-based positions."""
     fence = None
     for index, line in enumerate(lines):
         if fence:
@@ -26,7 +26,14 @@ def headings(lines: list[str]):
         if match := re.match(r" {0,3}(`{3,}|~{3,})", line):
             marker = match[1]
             fence = marker[0] + "{" + str(len(marker)) + ",}"
-        elif match := re.match(r" {0,3}(#{1,6})[ \t]+(.+)", line):
+        else:
+            yield index, line
+
+
+def headings(lines: list[str]):
+    """Yield zero-based ATX heading positions outside fenced examples."""
+    for index, line in markdown_lines(lines):
+        if match := re.match(r" {0,3}(#{1,6})[ \t]+(.+)", line):
             yield index, len(match[1]), re.sub(r"[ \t]+#+$", "", match[2].strip())
 
 

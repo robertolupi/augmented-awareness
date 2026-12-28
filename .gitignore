@@ -19,3 +19,4 @@ obsidian-plugin/main.js
 AGENTS.md
 *.egg-info/
 /doc/lm-studio/local/
+/doc/lm-studio/reflection.toml

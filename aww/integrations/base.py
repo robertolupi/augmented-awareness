@@ -9,6 +9,10 @@ class IntegrationError(RuntimeError):
     """Raised when an external context integration fails (permissions, timeout, API error)."""
 
 
+class AccessDenied(IntegrationError):
+    """The user declined or revoked access to this source."""
+
+
 @dataclass(frozen=True)
 class CalendarEvent:
     title: str
@@ -18,6 +22,7 @@ class CalendarEvent:
     calendar_name: str | None = None
     location: str | None = None
     notes: str | None = None
+    occurrence_id: str | None = None
 
 
 @dataclass(frozen=True)

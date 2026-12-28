@@ -432,3 +432,25 @@ def test_macos_reminders_provider_raises_when_denied(monkeypatch):
     provider = MacOSRemindersProvider(MacOSRemindersConfig())
     with pytest.raises(IntegrationError, match="Access to macOS Reminders is denied"):
         provider.get_reminders(datetime.date(2026, 12, 6))
+
+
+def test_eventkit_query_uses_local_midnights_and_retains_occurrence_id(monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    zone = ZoneInfo("Europe/Rome")
+    store = MagicMock()
+    store.calendarsForEntityType_.return_value = [_fake_calendar("Work")]
+    event = _fake_event(
+        "Meeting", datetime.datetime(2026, 3, 29, 1, tzinfo=zone),
+        datetime.datetime(2026, 3, 29, 4, tzinfo=zone),
+    )
+    event.eventIdentifier = lambda: "occurrence-17"
+    store.eventsMatchingPredicate_.return_value = [event]
+    eventkit, foundation = _make_fake_eventkit(store)
+    monkeypatch.setattr("aww.integrations.macos._import_eventkit", lambda: (eventkit, foundation))
+    provider = MacOSCalendarProvider(MacOSCalendarConfig(calendars=["Work"]))
+    entry, = provider.get_events(datetime.date(2026, 3, 29))
+    start, end, _ = store.predicateForEventsWithStartDate_endDate_calendars_.call_args.args
+    assert end.timeIntervalSince1970() - start.timeIntervalSince1970() == 23 * 3600
+    assert entry.occurrence_id == "occurrence-17"
