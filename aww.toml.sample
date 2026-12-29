@@ -69,6 +69,10 @@ local_files_only = true
 provider = "local"
 model_name = "openai/gpt-oss-20b"
 base_url = "http://127.0.0.1:1234/v1"
+# Optional API key for local OpenAI-compatible servers that require authentication (e.g. Basalt):
+# api_key = "your-api-key"
+# Or read the key from an environment variable:
+# api_key_env = "BASALT_API_KEY"
 
 [models.qwen3]
 provider = "local"

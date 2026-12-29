@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Any, Dict, Literal, Union
 
 import click
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIChatModel
@@ -53,6 +53,8 @@ class LocalAIConfig(BaseModel):
     provider: Literal["local"] = "local"
     model_name: str
     base_url: str = "http://localhost:1234/v1"
+    api_key: SecretStr | None = None
+    api_key_env: str | None = None
     model_settings: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -173,9 +175,19 @@ def create_model(model_name: str) -> Model:
             settings=model_config.model_settings,
         )
     elif isinstance(model_config, LocalAIConfig):
+        api_key: str | SecretStr | None = None
+        if model_config.api_key and model_config.api_key.get_secret_value():
+            api_key = model_config.api_key
+        elif model_config.api_key_env:
+            api_key = os.environ.get(model_config.api_key_env)
+            if not api_key:
+                raise click.ClickException(
+                    f"Environment variable '{model_config.api_key_env}' "
+                    f"(configured via api_key_env for model '{model_name}') is not set."
+                )
         return OpenAIChatModel(
             model_name=model_config.model_name,
-            provider=OpenAIProvider(base_url=model_config.base_url),
+            provider=OpenAIProvider(base_url=model_config.base_url, api_key=api_key),
             settings=model_config.model_settings,
         )
     else:
