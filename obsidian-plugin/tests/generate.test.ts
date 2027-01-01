@@ -419,7 +419,7 @@ describe("retrospective evidence", () => {
 				providers: [{ id: "test", model: "test" }],
 				async toolsExecute({ tools, messages }: any) {
 					expect(tools.map((t: any) => t.function.name)).toEqual([
-						"read_pages", "read_tasks", "get_goals", "get_previous_retro", "get_busy_summary", "aggregate_metrics",
+						"read_pages", "search_pages", "read_tasks", "get_goals", "get_previous_retro", "get_busy_summary", "aggregate_metrics",
 					]);
 					expect(messages[0].content).toContain("wiki links");
 					expect(messages[1].content).toContain("2025-01-01 to 2025-01-01");
@@ -469,6 +469,48 @@ describe("retrospective evidence", () => {
 			expect(await tools.execute("get_busy_summary", {})).toContain(expected);
 		}
 	);
+
+	it("searches existing wiki pages and allows reading discovered pages", async () => {
+		const vault = new MemoryVaultStore();
+		const node = buildPlan(moment("2025-01-01"), "daily", "logs", "reviews").root;
+		await vault.write("3-resources/Photography Gear.md", "# Photography Gear\nFujifilm X-T5\n## Hidden\nSecret");
+		await vault.write("1-projects/Unsearched.md", "Unsearched secret");
+		await vault.write(".obsidian/Photography.md", "Hidden config");
+		await vault.write("logs/2025/01/2025-01-01.md", "Photography in journal");
+		await vault.write("reviews/2025/01/r2025-01-01.md", "Photography in retro");
+		const files = [...vault.files.keys()].map((path) =>
+			Object.assign(new TFile(), {
+				path,
+				basename: path.split("/").pop()!.replace(/\.md$/, ""),
+				extension: "md",
+			})
+		);
+		const app = {
+			vault: { getMarkdownFiles: () => files },
+			metadataCache: { getFirstLinkpathDest: () => null },
+		} as unknown as App;
+		const tools = retroTools(app, vault, node, ["Missing Project"], settings, ["Hidden"]);
+
+		const searchResult = await tools.execute("search_pages", { query: "Photography" });
+		expect(searchResult).toContain("[[Photography Gear]] (3-resources/Photography Gear.md)");
+		expect(searchResult).toContain("Fujifilm X-T5");
+		expect(searchResult).not.toContain("Secret");
+		expect(searchResult).not.toContain("Hidden config");
+		expect(searchResult).not.toContain("in journal");
+		expect(searchResult).not.toContain("in retro");
+
+		const readResult = await tools.execute("read_pages", {
+			pages: ["Photography Gear", "Unsearched", "Missing Project"],
+		});
+		expect(readResult).toContain("Fujifilm X-T5");
+		expect(readResult).not.toContain("Secret");
+		expect(readResult).not.toContain("Unsearched secret");
+		expect(readResult).toContain("Page does not exist.");
+
+		expect(await tools.execute("search_pages", { query: "Nonexistent Topic" })).toBe(
+			"No existing wiki pages found matching 'Nonexistent Topic'."
+		);
+	});
 
 	it("preserves the prior review on empty output", async () => {
 		const vault = new MemoryVaultStore();

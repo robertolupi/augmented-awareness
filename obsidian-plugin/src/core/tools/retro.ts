@@ -19,8 +19,11 @@ function tool(name: string, description: string, properties = {}): OpenAIToolDef
 }
 
 const definitions = [
-	tool("read_pages", "Read up to five directly linked notes or Note#Heading sections, including future plans.", {
+	tool("read_pages", "Read up to five directly linked notes, Note#Heading sections, or pages found via search_pages.", {
 		pages: { type: "array", items: { type: "string" }, maxItems: 5 },
+	}),
+	tool("search_pages", "Search existing Obsidian wiki pages by title, path, or content (excluding journal and retrospectives).", {
+		query: { type: "string" },
 	}),
 	tool("read_tasks", "Get dated journal checkboxes and counts for this period."),
 	tool("get_goals", "Read enclosing plans or the year's own intentions."),
@@ -75,6 +78,7 @@ export interface RetroCall {
 	tool: string;
 	sources: string[];
 	requested?: string[];
+	query?: string;
 	metric?: string;
 }
 
@@ -91,7 +95,31 @@ export function retroTools(
 ): RetroTools {
 	const { journalDir, retroDir, journalSection } = settings;
 	const dates = periodDays(node);
+	const foundPages = new Set<string>();
+	const excludedPrefixes = [journalDir, retroDir]
+		.map((dir) => dir.replace(/^\/+|\/+$/g, ""))
+		.filter(Boolean)
+		.map((dir) => dir + "/");
 	const clean = (raw: string) => stripSections(stripCodeBlocks(stripFrontmatter(raw)), ignored);
+	function snippetFor(body: string, qLower: string, terms: string[], radius = 80): string {
+		const flat = body.replace(/\s+/g, " ").trim();
+		if (!flat) return "";
+		const lower = flat.toLowerCase();
+		let idx = lower.indexOf(qLower);
+		if (idx < 0) {
+			for (const term of terms) {
+				idx = lower.indexOf(term);
+				if (idx >= 0) break;
+			}
+		}
+		if (idx < 0) return flat.length > radius * 2 ? flat.slice(0, radius * 2) + "..." : flat;
+		const start = Math.max(0, idx - radius);
+		const end = Math.min(flat.length, idx + qLower.length + radius);
+		let excerpt = flat.slice(start, end).trim();
+		if (start > 0) excerpt = "..." + excerpt;
+		if (end < flat.length) excerpt += "...";
+		return excerpt;
+	}
 	async function notes(paths: Set<string>, call: RetroCall) {
 		const rows = [];
 		for (const ref of paths) {
@@ -127,23 +155,89 @@ export function retroTools(
 		switch (call.tool) {
 			case "read_pages": {
 				const paths = new Set<string>();
+				const missing: string[] = [];
 				if (!Array.isArray(args.pages)) return "Expected pages.";
 				const requested = new Set<string>();
+				const sortedFound = [...foundPages].sort();
 				for (const page of args.pages.slice(0, 5)) {
 					if (typeof page !== "string") continue;
 					const name = target(page);
 					if (links.includes(name)) requested.add(name);
-					else if (!name.includes("#")) {
+					else if (!name.includes("#") && links.some((link) => link.startsWith(name + "#"))) {
 						for (const link of links) if (link.startsWith(name + "#")) requested.add(link);
+					} else if (sortedFound.length) {
+						const [base, ...rest] = name.split("#");
+						const suffix = rest.length ? "#" + rest.join("#") : "";
+						if (foundPages.has(base)) {
+							requested.add(base + suffix);
+						} else {
+							for (const relNoExt of sortedFound) {
+								const basename = relNoExt.split("/").pop();
+								if (basename === base) requested.add(relNoExt + suffix);
+							}
+						}
 					}
 				}
 				call.requested = [...requested].slice(0, 5);
 				for (const ref of call.requested) {
 					const name = ref.split("#")[0];
+					const suffix = ref.slice(name.length);
+					const directPath = name + ".md";
+					if (await vault.exists(directPath)) {
+						paths.add(directPath + suffix);
+						continue;
+					}
 					const file = resolveVaultPage(app, name);
-					if (file?.extension === "md") paths.add(file.path + ref.slice(name.length));
+					if (file?.extension === "md") {
+						paths.add(file.path + suffix);
+					} else {
+						missing.push(`# ${ref}\nPage does not exist.`);
+					}
 				}
-				return notes(paths, call);
+				const found = await notes(paths, call);
+				return [found, ...missing].filter(Boolean).join("\n");
+			}
+			case "search_pages": {
+				const cleanQuery = typeof args.query === "string" ? args.query.trim() : "";
+				call.query = cleanQuery;
+				if (!cleanQuery) return "Expected a non-empty search query.";
+				const qLower = cleanQuery.toLowerCase();
+				const terms = qLower.split(/\s+/).filter(Boolean);
+				const files = app.vault?.getMarkdownFiles?.() ?? [];
+				const matches: { score: number; path: string; name: string; snippet: string }[] = [];
+				for (const file of files) {
+					if (file.path.split("/").some((part) => part.startsWith("."))) continue;
+					if (excludedPrefixes.some((prefix) => file.path.startsWith(prefix))) continue;
+					const relNoExt = file.path.replace(/\.md$/, "");
+					const nameLower = file.basename.toLowerCase();
+					const pathLower = relNoExt.toLowerCase();
+					let body = "";
+					try {
+						body = clean(await vault.read(file.path));
+					} catch {
+						continue;
+					}
+					const bodyLower = body.toLowerCase();
+					let score = 0;
+					if (nameLower === qLower || pathLower === qLower) score += 100;
+					else if (nameLower.includes(qLower)) score += 50;
+					else if (pathLower.includes(qLower)) score += 30;
+					if (terms.length > 1 && terms.every((t) => pathLower.includes(t))) score += 25;
+					if (bodyLower.includes(qLower)) score += 15;
+					else if (terms.length && terms.every((t) => pathLower.includes(t) || bodyLower.includes(t))) score += 10;
+					if (!score) continue;
+					matches.push({ score, path: file.path, name: file.basename, snippet: snippetFor(body, qLower, terms) });
+				}
+				matches.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+				const top = matches.slice(0, 10);
+				if (!top.length) return `No existing wiki pages found matching '${cleanQuery}'.`;
+				const lines: string[] = [];
+				for (const item of top) {
+					call.sources.push(item.path);
+					foundPages.add(item.path.replace(/\.md$/, ""));
+					lines.push(`- [[${item.name}]] (${item.path})` + (item.snippet ? `: ${item.snippet}` : ""));
+				}
+				return lines.join("\n");
 			}
 			case "get_goals": {
 				const levels: Level[] = ["yearly"];

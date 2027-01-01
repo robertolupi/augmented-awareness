@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cached_property
+from pathlib import Path
 
 from pydantic_ai import RunContext
 
@@ -23,15 +24,29 @@ def linked_pages(text: str) -> list[str]:
     return list(dict.fromkeys(n for n in names if n and not n.startswith("#")))
 
 
-def requested_links(pages: list[str], allowed: list[str]) -> list[str]:
+def requested_links(
+    pages: list[str],
+    allowed: list[str],
+    found_pages: set[str] | None = None,
+) -> list[str]:
     targets = []
+    found = sorted(found_pages) if found_pages else []
     for request in pages[:5]:
         name = link_target(request)
         if name in allowed:
             targets.append(name)
-        elif "#" not in name:
+        elif "#" not in name and any(link.startswith(name + "#") for link in allowed):
             # A bare model request must not widen a section-only link.
             targets.extend(link for link in allowed if link.startswith(name + "#"))
+        elif found:
+            base, _, heading = name.partition("#")
+            suffix = "#" + heading if heading else ""
+            if base in found_pages:
+                targets.append(base + suffix)
+            else:
+                for rel_no_ext in found:
+                    if Path(rel_no_ext).name == base:
+                        targets.append(rel_no_ext + suffix)
     return list(dict.fromkeys(targets))[:5]
 
 
@@ -76,6 +91,7 @@ class RetroContext:
     links: list[str]
     ignored: list[str]
     section: str
+    found_pages: set[str] = field(default_factory=set, init=False)
     calls: list[dict] = field(default_factory=list, init=False)
 
     def record(self, tool: str, sources=(), **details):
@@ -93,11 +109,109 @@ class RetroContext:
         return [(d, page.content(self.ignored)) for d, page in self.days]
 
 
+def _excluded_dirs(vault: Vault) -> tuple[Path, ...]:
+    dirs = []
+    for raw in (vault.journal_dir, vault.retrospectives_dir, vault.queries_dir):
+        if raw:
+            dirs.append(Path(raw))
+    return tuple(dirs)
+
+
+def _iter_wiki_pages(vault: Vault):
+    """Yield (page, relative_path) for non-journal, non-retrospective markdown notes."""
+    root = vault.path.resolve()
+    excluded = _excluded_dirs(vault)
+    for page in vault.walk():
+        if page.path.is_symlink():
+            continue
+        path = page.path.resolve()
+        if not path.is_relative_to(root) or path.suffix != ".md":
+            continue
+        rel = path.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        if any(rel.is_relative_to(folder) for folder in excluded):
+            continue
+        yield page, rel
+
+
+def _snippet(body: str, query_lower: str, terms: list[str], radius: int = 80) -> str:
+    clean = re.sub(r"\s+", " ", body).strip()
+    if not clean:
+        return ""
+    lower = clean.casefold()
+    idx = lower.find(query_lower)
+    if idx < 0:
+        for term in terms:
+            idx = lower.find(term)
+            if idx >= 0:
+                break
+    if idx < 0:
+        return clean[: radius * 2] + ("..." if len(clean) > radius * 2 else "")
+    start = max(0, idx - radius)
+    end = min(len(clean), idx + len(query_lower) + radius)
+    excerpt = clean[start:end].strip()
+    if start > 0:
+        excerpt = "..." + excerpt
+    if end < len(clean):
+        excerpt = excerpt + "..."
+    return excerpt
+
+
+def search_pages(ctx: RunContext[RetroContext], query: str) -> str:
+    """Search existing Obsidian wiki pages by title, path, or content (excluding journal and retrospectives)."""
+    deps = ctx.deps
+    clean_query = query.strip()
+    if not clean_query:
+        deps.record("search_pages", query=clean_query)
+        return "Expected a non-empty search query."
+    q_lower = clean_query.casefold()
+    terms = [t for t in re.split(r"\s+", q_lower) if t]
+    matches: list[tuple[int, str, str, str]] = []
+    for page, rel in _iter_wiki_pages(deps.vault):
+        rel_posix = rel.as_posix()
+        rel_no_ext = rel.with_suffix("").as_posix()
+        name_lower = page.name.casefold()
+        path_lower = rel_no_ext.casefold()
+        try:
+            body = page.content(deps.ignored)
+        except (OSError, UnicodeDecodeError):
+            continue
+        body_lower = body.casefold()
+        score = 0
+        if name_lower == q_lower or path_lower == q_lower:
+            score += 100
+        elif q_lower in name_lower:
+            score += 50
+        elif q_lower in path_lower:
+            score += 30
+        if len(terms) > 1 and all(t in path_lower for t in terms):
+            score += 25
+        if q_lower in body_lower:
+            score += 15
+        elif terms and all(t in path_lower or t in body_lower for t in terms):
+            score += 10
+        if not score:
+            continue
+        matches.append((score, rel_posix, page.name, _snippet(body, q_lower, terms)))
+    matches.sort(key=lambda item: (-item[0], item[1]))
+    top = matches[:10]
+    sources = deps.record("search_pages", query=clean_query)
+    if not top:
+        return f"No existing wiki pages found matching '{clean_query}'."
+    lines = []
+    for _, rel_posix, name, snippet in top:
+        sources.append(rel_posix)
+        deps.found_pages.add(rel_posix[:-3] if rel_posix.endswith(".md") else rel_posix)
+        lines.append(f"- [[{name}]] ({rel_posix})" + (f": {snippet}" if snippet else ""))
+    return bounded("\n".join(lines))
+
+
 def read_pages_tool(ctx: RunContext[RetroContext], pages: list[str]) -> str:
-    """Read up to five directly linked notes or Note#Heading sections, including future plans."""
+    """Read up to five directly linked notes, Note#Heading sections, or pages found via search_pages."""
     deps = ctx.deps
     vault = deps.vault
-    targets = requested_links(pages, deps.links)
+    targets = requested_links(pages, deps.links, deps.found_pages)
     names = {t.partition("#")[0] for t in targets}
     sources = deps.record("read_pages", requested=targets.copy())
     output = []
@@ -124,6 +238,8 @@ def read_pages_tool(ctx: RunContext[RetroContext], pages: list[str]) -> str:
             if body:
                 sources.append(rel.as_posix() + ("#" + heading if heading else ""))
                 output.append(f"# {name}\n{body}")
+    for missing in targets:
+        output.append(f"# {missing}\nPage does not exist.")
     return bounded("\n".join(output))
 
 

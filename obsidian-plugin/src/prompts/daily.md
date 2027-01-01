@@ -16,6 +16,9 @@ Identify only intentions the author actually expressed. Separately describe pend
 ### Reflection
 Offer up to two optional, open questions tied to concrete details of this day. Avoid leading questions, generic advice and questions about why the author did not journal.
 
+### Wiki pages worth creating
+When a concrete project, area of responsibility, reference topic, person, place, tool or decision from today deserves a durable Obsidian wiki page and does not yet exist, suggest up to two candidate `[[Page Name]]` entries with a brief note on what to capture. Check existing vault pages with the page search and read tools first so you do not suggest duplicates or topics already covered in an existing page. Omit this section if nothing warrants a new page or if no candidate is clearly missing.
+
 ### Tags
 Choose up to seven relevant lowercase hashtags. Prefer canonical tags when they fit. Use underscores for spaces and / for namespaces.
 {% if canonical_tags %}

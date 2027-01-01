@@ -288,7 +288,7 @@ export async function generateRetrospectives(
 					const links = linkedPages(userPrompt.replace(/^Page: \[\[.*?\]\]\r?\n/, ""));
 					tools = options.createTools(node, links);
 					const days = periodDays(node);
-					systemPrompt += "\n\n" + renderTemplate(guidance, { follow_links: true, period_tools: true });
+					systemPrompt += "\n\n" + renderTemplate(guidance, { follow_links: true, search_tools: true, period_tools: true });
 					userPrompt += "\n\nReview period: " + days[0].format("YYYY-MM-DD")
 						+ " to " + days[days.length - 1].format("YYYY-MM-DD");
 					if (links.length) userPrompt += "\nUse read_pages for relevant links: " + links.join(", ");

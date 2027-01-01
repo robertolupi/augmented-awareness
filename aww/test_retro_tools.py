@@ -30,8 +30,10 @@ def test_period_tool_registration(ctx, monkeypatch):
     sel = Selection(ctx.deps.vault, date(2025, 1, 1), Level.weekly)
     generator = RecursiveGenerator(TestModel(), sel)
     assert "wiki links" not in generator.prompts[Level.daily]
+    assert "Search existing vault pages" in generator.prompts[Level.daily]
     for agent in generator.agents.values():
         assert set(agent._function_toolset.tools) == {
+            "read_pages_tool", "search_pages",
             "get_goals", "get_previous_retro", "read_tasks", "get_busy_summary", "aggregate_metrics"
         }
 
@@ -93,9 +95,54 @@ def test_missing_vs_zero(ctx, event, expected):
     assert expected in tools.get_busy_summary(ctx)
 
 
+def test_search_pages_finds_wiki_notes_and_allows_reading_them(ctx):
+    vault = ctx.deps.vault
+    root = vault.path
+    (root / "3-resources").mkdir()
+    (root / "3-resources/Photography Gear.md").write_text(
+        "# Photography Gear\nFujifilm X-T5 and 35mm lens.\n# Hidden\nSecret\n"
+    )
+    (root / "1-projects").mkdir()
+    (root / "1-projects/Unsearched.md").write_text("Unsearched secret")
+    (root / ".obsidian").mkdir()
+    (root / ".obsidian/Photography.md").write_text("Hidden config")
+    write(vault.page(date(2025, 1, 1), Level.daily), "Photography in daily journal")
+    write(vault.retrospective_page(date(2025, 1, 1), Level.daily), "Photography in retro")
+
+    result = tools.search_pages(ctx, "Photography")
+    assert "[[Photography Gear]] (3-resources/Photography Gear.md)" in result
+    assert "Fujifilm X-T5" in result
+    assert "Secret" not in result
+    assert "Hidden config" not in result
+    assert "daily journal" not in result
+    assert "in retro" not in result
+    assert ctx.deps.calls[-1] == {
+        "tool": "search_pages",
+        "query": "Photography",
+        "sources": ["3-resources/Photography Gear.md"],
+    }
+
+    missing = tools.search_pages(ctx, "Nonexistent Topic")
+    assert "No existing wiki pages found matching 'Nonexistent Topic'." == missing
+
+    read_result = tools.read_pages_tool(ctx, ["Photography Gear", "Unsearched"])
+    assert "Fujifilm X-T5" in read_result
+    assert "Secret" not in read_result
+    assert "Unsearched secret" not in read_result
+
+
+def test_read_pages_reports_missing_linked_page(ctx):
+    ctx.deps.links = ["Missing Project"]
+    result = tools.read_pages_tool(ctx, ["Missing Project"])
+    assert "Page does not exist." in result
+
+
 def test_bundled_review_prompts_match():
     root = Path(__file__).resolve().parents[1]
     for name in ("daily", "weekly", "monthly", "yearly", "retro_context", "sparse"):
         prompt = (root / "aww/prompts" / f"{name}.md").read_text()
         assert prompt == (root / "obsidian-plugin/src/prompts" / f"{name}.md").read_text()
         assert "Cognitive Distortions" not in prompt
+    for name in ("daily", "weekly"):
+        prompt = (root / "aww/prompts" / f"{name}.md").read_text()
+        assert "### Wiki pages worth creating" in prompt

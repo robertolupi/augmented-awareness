@@ -263,3 +263,76 @@ def test_recursive_generator_follows_wiki_links(tmp_vault, monkeypatch):
         for p in user_prompts
     )
     assert tmp_vault.retrospective_page(day, Level.daily).path.exists()
+
+
+def test_recursive_generator_searches_and_reads_wiki_pages(tmp_vault, monkeypatch):
+    from pydantic_ai.messages import (
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+    )
+    from pydantic_ai.models.function import FunctionModel
+
+    monkeypatch.setenv("AWW_RETRO_TOOLS", "true")
+    day = datetime.date(2025, 1, 1)
+
+    journal_page = tmp_vault.page(day, Level.daily)
+    journal_page.path.parent.mkdir(parents=True, exist_ok=True)
+    journal_page.path.write_text("# Journal\n\nTested a new Fujifilm lens today.\n")
+    wiki_dir = tmp_vault.path / "3-resources"
+    wiki_dir.mkdir(parents=True, exist_ok=True)
+    (wiki_dir / "Photography Gear.md").write_text("# Photography Gear\n\nFujifilm X-T5 body.\n")
+
+    tool_returns = []
+
+    def fake_model(messages, info):
+        returns = [
+            p for m in messages for p in getattr(m, "parts", [])
+            if isinstance(p, ToolReturnPart)
+        ]
+        if not returns:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="search_pages", args={"query": "Fujifilm"})]
+            )
+        if len(returns) == 1:
+            tool_returns.append(returns[0].content)
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="read_pages_tool",
+                        args={"pages": ["Photography Gear"]},
+                    )
+                ]
+            )
+        tool_returns.append(returns[1].content)
+        return ModelResponse(parts=[TextPart("Summary after checking wiki.")])
+
+    sel = retro.Selection(tmp_vault, day, Level.daily)
+    g = RecursiveGenerator(FunctionModel(fake_model), sel)
+    result = asyncio.run(
+        g.run(
+            context_levels=list(Level),
+            cache_policies=[
+                retro.NoRootCachePolicy(),
+                retro.NoLevelsCachePolicy(list(Level)),
+            ],
+        )
+    )
+
+    assert result is not None
+    assert len(tool_returns) == 2
+    assert "[[Photography Gear]] (3-resources/Photography Gear.md)" in tool_returns[0]
+    assert "Fujifilm X-T5 body." in tool_returns[1]
+    assert result.page.frontmatter()["tool_calls"] == [
+        {
+            "tool": "search_pages",
+            "query": "Fujifilm",
+            "sources": ["3-resources/Photography Gear.md"],
+        },
+        {
+            "tool": "read_pages",
+            "requested": ["3-resources/Photography Gear"],
+            "sources": ["3-resources/Photography Gear.md"],
+        },
+    ]

@@ -15,6 +15,9 @@ Summarize useful measurements with units, coverage and ranges or averages when s
 ### Commitments and next steps
 Compare explicitly stated intentions with dated actions and outcomes. Keep external dependencies and expected events separate from personal commitments. Mark unknown outcomes as unresolved. Keep optional suggestions or questions separate and never carry them forward as promises. Retain the author's own lessons and proposed experiments.
 
+### Wiki pages worth creating
+When a project, area of responsibility, reference topic, recurring theme, person, place or decision from this week deserves a durable Obsidian wiki page and does not yet exist, suggest up to three candidate `[[Page Name]]` entries with a brief note on why the page is worth creating and what to capture. Check existing vault pages with the page search and read tools first so you do not suggest duplicates or topics already covered in an existing page. Omit this section if nothing warrants a new page.
+
 ### Tags
 Choose up to seven relevant lowercase hashtags. Prefer canonical tags when they fit. Use underscores for spaces and / for namespaces.
 {% if canonical_tags %}

@@ -21,7 +21,7 @@ from aww.integrations import (
 from aww.obsidian import Level, Page
 from aww.prompts import get_prompt_template
 from aww.retro import CachePolicy, Node, Selection
-from aww.retro_tools import PERIOD_TOOLS, RetroContext, linked_pages, read_pages_tool
+from aww.retro_tools import PERIOD_TOOLS, RetroContext, linked_pages, read_pages_tool, search_pages
 
 
 def md5(s: str) -> str:
@@ -129,9 +129,14 @@ class RecursiveGenerator:
         settings = Settings()
         self.ignored_journal_headers = settings.ignored_journal_headers
         self.follow_links = settings.follow_links
-        tools = [read_pages_tool] if self.follow_links else []
-        period_tools = settings.retro_tools and not prompt_prefix
-        if period_tools:
+        self.period_tools = settings.retro_tools and not prompt_prefix
+        search_tools = self.period_tools or (self.follow_links and not prompt_prefix)
+        tools = []
+        if self.follow_links or self.period_tools:
+            tools.append(read_pages_tool)
+        if search_tools:
+            tools.append(search_pages)
+        if self.period_tools:
             tools.extend(PERIOD_TOOLS)
         self.deps = RetroContext(
             sel.vault, sel.root.level, sel.dates, [], self.ignored_journal_headers, settings.journal_section
@@ -163,7 +168,9 @@ class RecursiveGenerator:
         }
         if tools:
             guidance = get_prompt_template("retro_context.md").render(
-                follow_links=self.follow_links, period_tools=period_tools
+                follow_links=self.follow_links,
+                search_tools=search_tools,
+                period_tools=self.period_tools,
             )
             self.prompts = {level: f"{prompt}\n\n{guidance}" for level, prompt in self.prompts.items()}
         self.agents = {
@@ -258,14 +265,14 @@ class RecursiveGenerator:
 
         # The generator's synthetic Page: [[name]] label is not an explicit link.
         links = []
-        if self.follow_links:
+        if self.follow_links or self.period_tools:
             bodies = source_content.copy()
             if node.page:
                 bodies[0] = bodies[0].partition("\n")[2]
             links = linked_pages("\n".join(bodies))
         if self.deps:
             source_content.append(f"Review period: {min(node.dates)} to {max(node.dates)}.")
-            if links:
+            if links and self.follow_links:
                 linked = ", ".join(f"[[{name}]]" for name in links)
                 source_content.append(
                     f"Linked pages referenced in the input: {linked}. "
